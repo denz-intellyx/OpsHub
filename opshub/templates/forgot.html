@@ -1,0 +1,9 @@
+{% extends "auth.html" %}
+{% block title %}Reset your password{% endblock %}
+{% block card %}
+<div><h1>Reset your password</h1><p class="muted">We will send a link to your email. It works once, for 30 minutes.</p></div>
+{{ ui.error_box(error) }}
+<form method="post" class="stack">{{ ui.mark() }}
+{{ ui.field("email", "Email", "email", autocomplete="email") }}
+<button class="primary">Send the link</button><a class="button" href="{{ url_for('sign_in') }}">Back to sign in</a></form>
+{% endblock %}

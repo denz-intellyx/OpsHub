@@ -1,0 +1,14 @@
+{% extends "app.html" %}
+{% block title %}My account{% endblock %}
+{% block main %}
+
+<div><h1>My account</h1><p class="muted wrap">{{ me.full_name }}, {{ me.email }}</p></div>
+<section class="card pad narrow"><h2>Change your password</h2>{{ ui.error_box(error) }}<form method="post" action="{{ url_for('account') }}" class="stack">{{ ui.mark() }}
+<input type="hidden" autocomplete="username" value="{{ me.username }}">
+{{ ui.field("password", "Current password", "password", autocomplete="current-password") }}
+{% call ui.field("new", "New password", "password", help="At least 12 characters. This signs you out on your other devices.", autocomplete="new-password") %} minlength="12" maxlength="128" data-strength{% endcall %}
+{{ ui.field("confirm", "Confirm new password", "password", autocomplete="new-password") }}<button class="primary">Change password</button></form></section>
+<section class="card pad narrow"><h2>New recovery codes</h2><p class="muted">The old codes stop working.</p>{{ ui.error_box(code_error) }}<form method="post" action="{{ url_for('account_codes') }}" class="stack">{{ ui.mark() }}
+{% call ui.field("code", "6-digit code", autocomplete="one-time-code") %} inputmode="numeric" maxlength="7"{% endcall %}<button>Make new codes</button></form></section>
+
+{% endblock %}

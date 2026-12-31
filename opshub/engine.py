@@ -132,7 +132,8 @@ def evaluate(cfg, store, google, now, failed=frozenset()):
         late = cfg.clock.elapsed(m["ts"], w["answered"] or now) >= cfg.limit_seconds
         if old:
             if not late and not old["reported"]:
-                store.run("DELETE FROM missed WHERE id=?", (old["id"],))
+                store.run("DELETE FROM missed WHERE id=? AND dismissed IS NULL", (old["id"],))
+                old = None
             elif old["answered"] != w["answered"]:
                 store.run("UPDATE missed SET answered=? WHERE id=?", (w["answered"], old["id"]))
         elif late:
@@ -140,8 +141,12 @@ def evaluate(cfg, store, google, now, failed=frozenset()):
                 store.run("UPDATE message SET kind='skip', client='', client_name='', subject='' "
                           "WHERE rfc_id=? AND owner=?", (m["rfc_id"], m["owner"]))
                 continue
-            store.run("""INSERT INTO missed (owner, rfc_id, company, mailbox, gmail_id, client,
+            store.run("""INSERT OR IGNORE INTO missed (owner, rfc_id, company, mailbox, gmail_id, client,
                          client_name, subject, received, answered) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                      (m["owner"], m["rfc_id"], m["company"], m["mailbox"], m["gmail_id"],
+                       m["client"], m["client_name"], m["subject"], m["ts"], w["answered"]))
+        if w["answered"] and not late and not old:
+            store.run("INSERT OR IGNORE INTO ontime VALUES (?,?,?,?,?,?,?,?,?,?)",
                       (m["owner"], m["rfc_id"], m["company"], m["mailbox"], m["gmail_id"],
                        m["client"], m["client_name"], m["subject"], m["ts"], w["answered"]))
         # An unread mailbox could still hold an earlier reply, so wait for a full scan.
@@ -160,6 +165,24 @@ def dismiss(store, item_id, now):
             store.settle([c[:2] for c in w["copies"] if c[2] <= shown])
     store.run("UPDATE missed SET dismissed=? WHERE id=?", (now, item_id))
     return True
+
+
+def close(store, item, now, shown, answered, late):
+    """Close one email by hand, before or after the limit.
+
+    answered: someone replied from an address Ops Hub cannot see. Otherwise no reply was needed.
+    shown: newer client emails than this were not on the screen, so they still count.
+    """
+    for w in conversations(store):
+        if (w["first"]["owner"], w["first"]["rfc_id"]) == (item["owner"], item["rfc_id"]):
+            store.settle([c[:2] for c in w["copies"] if c[2] <= shown])
+    table = "ontime" if answered and not late else "missed"
+    names = "owner, rfc_id, company, mailbox, gmail_id, client, client_name, subject, received"
+    store.run(f"INSERT OR IGNORE INTO {table} ({names}) VALUES (?,?,?,?,?,?,?,?,?)",
+              [item[n.strip()] for n in names.split(",")])
+    column = "answered" if answered else "dismissed"
+    store.run(f"UPDATE {table} SET {column}=? WHERE owner=? AND rfc_id=?",
+              (now, item["owner"], item["rfc_id"]))
 
 
 def _is_spam(google, m):

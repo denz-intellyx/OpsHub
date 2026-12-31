@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Welcome{% endblock %}
+{% block head %}<noscript><meta http-equiv="refresh" content="0; url={{ url_for('today') }}"></noscript>{% endblock %}
+{% block body %}
+<main class="splash" data-splash="{{ url_for('session_state') }}" data-next="{{ url_for('today') }}">
+{% if logos %}<img src="{{ url_for('brand', name=logos[0]) }}" alt="Company logo">{% endif %}
+<p class="name">{{ app_name }}</p><p role="status">Checking your session</p></main>
+{% endblock %}

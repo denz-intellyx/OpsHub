@@ -1,7 +1,7 @@
 """Settings come from config.toml. Secrets come from environment variables."""
 import os
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, time
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -99,6 +99,11 @@ def load(path=None, env=None) -> Config:
         raise ConfigError(f"{path} not found. Copy config.example.toml first.") from None
     except (KeyError, ValueError, TypeError) as e:
         raise ConfigError(f"{path}: {type(e).__name__}: {e}") from e
+    return validate(config)
+
+
+def validate(config) -> Config:
+    companies = config.companies
     if not companies or any(not c.domains for c in companies):
         raise ConfigError("every company needs at least one domain")
     if len({c.name for c in companies}) != len(companies):
@@ -107,4 +112,33 @@ def load(path=None, env=None) -> Config:
         raise ConfigError("office hours or scan_minutes are not valid")
     if config.lookback_days < 1:
         raise ConfigError("lookback_days must be at least 1")
+    if not config.clock.weekdays or config.limit_seconds <= 0:
+        raise ConfigError("choose at least one office day and a limit above zero")
     return config
+
+
+def with_settings(config, saved) -> Config:
+    """config.toml plus the values saved on the Settings page."""
+    if not saved:
+        return config
+    c = config.clock
+    try:
+        return validate(replace(
+            config,
+            clock=replace(
+                c,
+                start=time.fromisoformat(saved["start"]) if "start" in saved else c.start,
+                end=time.fromisoformat(saved["end"]) if "end" in saved else c.end,
+                weekdays=frozenset(saved.get("weekdays", c.weekdays)),
+                holidays=frozenset(date.fromisoformat(d) for d in saved["holidays"])
+                if "holidays" in saved else c.holidays,
+            ),
+            limit_seconds=float(saved.get("limit_hours", config.limit_seconds / 3600)) * 3600,
+            report_time=time.fromisoformat(saved["report_time"])
+            if "report_time" in saved else config.report_time,
+            report_to=tuple(saved.get("report_to", config.report_to)),
+            ignore_senders=_lower(saved["ignore_senders"])
+            if "ignore_senders" in saved else config.ignore_senders,
+        ))
+    except (ValueError, TypeError) as e:
+        raise ConfigError(f"saved settings: {e}") from e

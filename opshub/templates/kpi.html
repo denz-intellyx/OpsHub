@@ -1,0 +1,19 @@
+{% extends "app.html" %}
+{% block title %}{{ "Team KPI" if admin else "My KPI" }}{% endblock %}
+{% block top %}{% if admin and companies | length > 1 %}{{ ui.companies_filter("kpi", companies, co, {"month": month}) }}{% endif %}{% endblock %}
+{% block main %}
+
+<div class="head"><div>
+{% if admin %}<h1>{% if score is none %}No client emails to score yet{% else %}{{ score }}% of client emails were answered on time{% endif %}</h1>
+{% else %}<h1>{% if score is none %}No client emails to score yet{% else %}Your on-time score is {{ score }}%{% endif %}</h1>{% endif %}
+<p class="muted">{{ title }}. {{ total.ontime }} on time, {{ total.late }} late and {{ total.missed }} still missed, from {{ total.total }} client emails.</p></div>
+<div class="row"><a class="button" href="{{ url_for('kpi', month=before, co=co or none) }}">Earlier month</a>{% if after %}<a class="button" href="{{ url_for('kpi', month=after, co=co or none) }}">Later month</a>{% endif %}
+{% if admin %}<a class="button" href="{{ url_for('kpi_csv', month=month, co=co or none) }}">Download for Excel</a>{% endif %}</div></div>
+{% if rows %}<div class="scroll card" tabindex="0" role="region" aria-label="Scores"><table><thead><tr><th scope="col">{{ "Staff or shared address" if admin else "Mailbox" }}</th><th scope="col">Company</th><th scope="col" class="wide">On-time score</th><th scope="col">On time</th><th scope="col">Late</th><th scope="col">Missed</th></tr></thead><tbody>
+{% for r in rows %}<tr><th scope="row">{{ person(r.owner) }}</th><td>{{ ui.company(r.company) }}</td><td>{{ ui.score(r.score) }}</td><td>{{ r.ontime }}</td><td>{{ r.late }}</td><td>{{ r.missed }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% else %}<div class="card empty"><strong>No mailboxes yet.</strong><p class="muted">Scores show here after the first read.</p></div>{% endif %}
+<section class="card pad"><h2>How the score works</h2><p>On-time score = emails answered within {{ limit }} office hours, divided by all client emails that were answered or passed the limit. Emails removed as "no reply needed" do not count. Emails still inside the limit do not count yet. Each email counts in the month it was received.</p>
+{% if not admin %}<p class="muted">You see only your own score. Your administrator sees the whole team.</p>{% endif %}</section>
+
+{% endblock %}

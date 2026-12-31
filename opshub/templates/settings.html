@@ -1,0 +1,19 @@
+{% extends "app.html" %}
+{% block title %}Settings{% endblock %}
+{% block main %}
+
+<form method="post" class="stack-l">{{ ui.mark() }}
+<div class="head"><div><h1>Settings</h1><p class="muted">Changes apply from the next read. Past scores do not change.</p></div><button class="primary">Save changes</button></div>
+{{ ui.error_box(error) }}
+<section class="card pad stack"><h2>Office hours and limit</h2>
+<div class="fields">{{ ui.field("start", "Opens", "time", f.start) }}{{ ui.field("end", "Closes", "time", f.end) }}{% call ui.field("limit_hours", "Reply limit, office hours", "number", f.limit_hours) %} min="0.5" max="200" step="0.5"{% endcall %}</div>
+<fieldset><legend>Office days</legend><div class="days">{% for d in days %}<label><input type="checkbox" name="weekdays" value="{{ loop.index0 }}"{% if loop.index0 in f.weekdays %} checked{% endif %}>{{ d }}</label>{% endfor %}</div></fieldset>
+<div class="field"><label for="holidays">Holidays, no hours counted</label><textarea id="holidays" name="holidays" rows="6" aria-describedby="holidays-help">{{ f.holidays }}</textarea><p class="help" id="holidays-help">One date on each line, like 2027-12-25.</p></div></section>
+<section class="card pad stack"><h2>Warnings and daily report</h2>
+<div class="fields">{{ ui.field("report_time", "Report time", "time", f.report_time) }}<div class="field"><label for="report_to">Send the report to</label><textarea id="report_to" name="report_to" rows="2" required>{{ f.report_to }}</textarea></div></div>
+<p>{% for name, on in chats %}Google Chat warnings for {{ name }}: <strong class="{{ 'good' if on else 'late' }}">{{ "on" if on else "off, no link set" }}</strong>{{ ". " }}{% endfor %}</p></section>
+<section class="card pad stack"><h2>Senders to ignore</h2>
+<div class="field"><label for="ignore_senders">Emails or domains that are not clients</label><textarea id="ignore_senders" name="ignore_senders" rows="4" aria-describedby="ignore-help">{{ f.ignore_senders }}</textarea><p class="help" id="ignore-help">For example suppliers. One on each line, like supplier.com.</p></div></section>
+<div><button class="primary">Save changes</button></div></form>
+
+{% endblock %}

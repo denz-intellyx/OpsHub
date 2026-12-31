@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% block body %}
+<div class="auth">
+<div class="auth-brand"><div class="logos">{% for n in logos %}<img src="{{ url_for('brand', name=n) }}" alt="Company logo">{% endfor %}</div>
+<div><p class="name">{{ app_name }}</p><p class="motto">Every client email gets a reply. This is where we make sure of it.</p></div></div>
+<main><div class="auth-card">
+{% if flash %}<p class="flash" role="status">{{ flash }}</p>{% endif %}
+{% block card %}{% endblock %}
+</div></main>
+</div>
+{% endblock %}

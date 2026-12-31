@@ -1,0 +1,25 @@
+{% extends "app.html" %}
+{% block title %}Users{% endblock %}
+{% block main %}
+
+{% set names = {"pending_email": "Email not confirmed", "pending_approval": "Waiting for you", "approved_needs_2fa": "2FA not set", "active": "Active", "rejected": "Rejected", "suspended": "Suspended"} %}
+{% macro act(u, name, label, primary=false, confirm="") %}<form method="post" action="{{ url_for('change_user', user_id=u.id, action=name) }}"{% if confirm %} data-confirm="{{ confirm }}"{% endif %}>{{ ui.mark() }}<button{% if primary %} class="primary"{% endif %}>{{ label }}</button></form>{% endmacro %}
+<div><h1>Users</h1><p class="muted">New people register with their email. They can enter only after you approve them and they set up their authenticator app.</p></div>
+<h2>Waiting for your approval</h2>
+{% if pending %}<div class="card">{% for u in pending %}<div class="person"><div class="grow"><strong>{{ u.full_name }}</strong><br><span class="muted wrap">{{ u.email }}, registered {{ when(u.created_at) }}</span>{% if u.email not in boxes %}<br><span class="late small">This email is not one of the staff mailboxes that are read.</span>{% endif %}</div>
+{{ act(u, "approve", "Approve", true) }}
+<details class="ask"><summary>Reject</summary><form method="post" action="{{ url_for('change_user', user_id=u.id, action='reject') }}" class="stack">{{ ui.mark() }}<div class="field"><label for="reason{{ u.id }}">Reason, if you want to tell them</label><input id="reason{{ u.id }}" name="reason" maxlength="200"></div><button>Reject {{ u.full_name }}</button></form></details></div>{% endfor %}</div>
+{% else %}<p class="muted">No one is waiting.</p>{% endif %}
+<h2>All users</h2>
+<form class="row search" role="search"><div class="field"><label for="find">Name or email</label><input id="find" name="find" value="{{ find }}"></div><div class="field"><label for="status">Status</label><select id="status" name="status"><option value="">All</option>{% for k, v in names.items() %}<option value="{{ k }}"{% if k == status %} selected{% endif %}>{{ v }}</option>{% endfor %}</select></div><button>Search</button></form>
+<div class="card">{% for u in users %}<div class="person"><div class="grow"><strong>{{ u.full_name }}</strong> {{ "(administrator)" if u.role == "admin" }}<br><span class="muted wrap">{{ u.email }}</span></div>
+<span class="state {{ 'good' if u.status == 'active' else 'soon' }}">{{ names[u.status] }}</span>
+{% if u.id == me.id %}<span class="manage muted">You</span>{% elif u.status != "pending_approval" %}<details class="ask manage"><summary>Manage<span class="sr"> {{ u.full_name }}</span></summary><div class="row">
+{% if u.status in ("active", "approved_needs_2fa") %}{{ act(u, "suspend", "Suspend", confirm="Suspend " ~ u.full_name ~ "? They are signed out now and cannot sign in.") }}{% endif %}
+{% if u.status == "active" %}{{ act(u, "reset-2fa", "Reset 2FA", confirm="Reset 2FA of " ~ u.full_name ~ "? Do this only when they lost their phone.") }}{% endif %}
+{% if u.status in ("suspended", "rejected") %}{{ act(u, "reactivate", "Allow sign-in") }}{% endif %}
+{% if u.status in ("pending_email", "approved_needs_2fa") %}{{ act(u, "send-again", "Send the email again") }}{% endif %}</div></details>{% else %}<span class="manage"></span>{% endif %}</div>
+{% else %}<div class="empty muted">No one matches.</div>{% endfor %}</div>
+{% if log %}<h2>Activity record</h2><ol class="log card pad">{% for r in log %}<li><time>{{ when(r.ts) }}</time><span class="wrap">{{ r.actor or "Someone" }}: {{ r.action }}{{ " " ~ r.target if r.target }}</span></li>{% endfor %}</ol>{% endif %}
+
+{% endblock %}

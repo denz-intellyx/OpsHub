@@ -29,3 +29,16 @@ class OfficeClock:
                 total += max(0.0, min(end_ts, closes) - max(start_ts, opens))
             day += timedelta(days=1)
         return total
+
+    def due(self, start_ts: float, seconds: float):
+        """When this many office seconds have passed. None if not within two years."""
+        day, left = datetime.fromtimestamp(start_ts, self.tz).date(), seconds
+        for _ in range(730):
+            if self.is_workday(day):
+                opens = max(start_ts, datetime.combine(day, self.start, self.tz).timestamp())
+                open_for = datetime.combine(day, self.end, self.tz).timestamp() - opens
+                if open_for >= left:
+                    return opens + left
+                left -= max(0.0, open_for)
+            day += timedelta(days=1)
+        return None

@@ -1,4 +1,4 @@
-"""Commands: check, scan, preview, run, dismiss."""
+"""Commands: check, scan, preview, run, dismiss, web, admin-link."""
 import argparse
 import logging
 import os
@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 
 from . import engine, notify
-from .config import ConfigError, load
+from .config import ConfigError, load, with_settings
 from .google import Google, GoogleError
 from .store import Store
 
@@ -34,7 +34,7 @@ def run(cfg, store, google):
     while True:
         started = time.time()
         try:
-            cycle(cfg, store, google)
+            cycle(with_settings(cfg, store.settings()), store, google)
             # Docker calls the app unhealthy when three scans in a row are missing.
             heartbeat.write_text(str(int(time.time() + cfg.scan_minutes * 180)))
         except Exception:
@@ -81,6 +81,8 @@ def main(argv=None):
     sub.add_parser("scan", help="read the mailboxes once, send nothing")
     sub.add_parser("preview", help="print the report as it stands, send nothing")
     sub.add_parser("run", help="scan on schedule, warn and report")
+    sub.add_parser("web", help="serve the web app")
+    sub.add_parser("admin-link", help="print a new one-hour setup link for the administrator")
     d = sub.add_parser("dismiss", help="remove a missed email that needed no reply")
     d.add_argument("id", type=int)
     args = p.parse_args(argv)
@@ -91,12 +93,18 @@ def main(argv=None):
         if args.command == "check":
             return 0 if check(cfg, Google(cfg.key_file)) else 1
         store = Store(cfg.db_path)
+        if args.command in ("web", "admin-link"):
+            from . import web  # only the web service loads these libraries
+            return web.serve(cfg, store) if args.command == "web" else web.admin_link(cfg, store)
+        if args.command != "run":  # run reads them again before every scan
+            cfg = with_settings(cfg, store.settings())
         if args.command == "dismiss":
             n = engine.dismiss(store, args.id, time.time())
             print("Dismissed." if n else "No missed email has that ID.")
             return 0 if n else 1
         if args.command == "preview":
-            print(notify.build_report(cfg, store, time.time())[0].get_body(("plain",)).get_content())
+            data = notify.report_data(cfg, store, time.time())
+            print(notify.build_report(cfg, data).get_body(("plain",)).get_content())
             return 0
         google = Google(cfg.key_file)
         if args.command == "scan":

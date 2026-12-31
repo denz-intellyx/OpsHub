@@ -1,4 +1,5 @@
 """Google Chat warning and the daily report email."""
+import json
 import re
 import smtplib
 from datetime import datetime
@@ -55,35 +56,62 @@ def warn(cfg, store, now, post=requests.post):
     return errors
 
 
-def build_report(cfg, store, now):
-    """Returns (message, ids newly reported)."""
-    day = datetime.fromtimestamp(now, cfg.clock.tz)
-    new = store.query("SELECT * FROM missed WHERE reported IS NULL AND dismissed IS NULL "
-                      "ORDER BY company, owner, received")
-    earlier = store.query("SELECT * FROM missed WHERE reported IS NOT NULL AND answered IS NULL "
-                          "AND dismissed IS NULL ORDER BY company, owner, received")
-    problems = store.query("SELECT * FROM status WHERE error IS NOT NULL ORDER BY company, name")
-    healthy = store.query("SELECT COUNT(*) n FROM status WHERE error IS NULL "
-                          "AND name LIKE '%@%'")[0]["n"]
-    date = f"{day:%B} {day.day}, {day.year}"
-    limit = f"{cfg.limit_seconds / 3600:g}"
+def remind(cfg, company, who, client, subject, received, post=requests.post):
+    """Post one reminder in the company's Chat space. Returns an error or None."""
+    text = (f"*Reminder for {_plain(who)}*\nPlease reply to {_plain(client)}, "
+            f"\"{_plain(subject or 'no subject')}\", received {_when(cfg, received)}.")
+    try:
+        ok = post(company.chat_webhook, json={"text": text}, timeout=10)
+        return None if ok.ok else f"HTTP {ok.status_code}"
+    except requests.RequestException as e:
+        return type(e).__name__  # the full error would show the secret link
 
-    text = [f"Missed emails today, {date}", "",
-            f"{len(new)} new, {len(earlier)} still unanswered from earlier days. "
-            f"{healthy} mailboxes checked.",
-            f"Missed means no reply to the client within {limit} office hours."]
+
+def report_data(cfg, store, now):
+    """What the daily report says, ready to show in the email or on the web page."""
+    day = datetime.fromtimestamp(now, cfg.clock.tz)
+
+    def rows(sql):
+        out = []
+        for r in store.query(f"SELECT * FROM missed WHERE {sql} AND dismissed IS NULL "
+                             "ORDER BY company, owner, received"):
+            hours = _hours(cfg, r, now)
+            out.append({"id": r["id"], "company": r["company"], "who": r["owner"],
+                        "client": _client(r), "subject": r["subject"] or "(no subject)",
+                        "received": _when(cfg, r["received"]),
+                        "status": f"Answered late, after {hours} office hours" if r["answered"]
+                        else f"No reply, {hours} office hours"})
+        return out
+
+    return {
+        "date": f"{day:%B} {day.day}, {day.year}",
+        "limit": f"{cfg.limit_seconds / 3600:g}",
+        "new": rows("reported IS NULL"),
+        "earlier": rows("reported IS NOT NULL AND answered IS NULL"),
+        "problems": [{"name": r["name"], "error": r["error"]} for r in store.query(
+            "SELECT * FROM status WHERE error IS NOT NULL ORDER BY company, name")],
+        "healthy": store.query("SELECT COUNT(*) n FROM status WHERE error IS NULL "
+                               "AND name LIKE '%@%'")[0]["n"],
+    }
+
+
+def build_report(cfg, d):
+    text = [f"What was missed today, {d['date']}", "",
+            f"{len(d['new'])} new, {len(d['earlier'])} still unanswered from earlier days. "
+            f"{d['healthy']} mailboxes checked.",
+            f"Missed means no reply to the client within {d['limit']} office hours."]
     html = [f"<h2>{text[0]}</h2><p>{text[2]}<br>{text[3]}</p>"]
-    if problems or not healthy:
+    if d["problems"] or not d["healthy"]:
         text += ["", "WARNING: this report is not complete. These could not be read:"]
         html.append("<p><b>Warning: this report is not complete. These could not be read:</b></p><ul>")
-        for p in problems:
+        for p in d["problems"]:
             text.append(f"- {p['name']}: {p['error']}")
             html.append(f"<li>{escape(p['name'])}: {escape(p['error'])}</li>")
-        if not healthy:
+        if not d["healthy"]:
             text.append("- No mailbox has been read.")
             html.append("<li>No mailbox has been read.</li>")
         html.append("</ul>")
-    for title, rows in (("Missed today", new), ("Still unanswered from earlier", earlier)):
+    for title, rows in (("Missed today", d["new"]), ("Still unanswered from earlier", d["earlier"])):
         text += ["", f"{title} ({len(rows)})"]
         html.append(f"<h3>{title} ({len(rows)})</h3>")
         if not rows:
@@ -94,23 +122,20 @@ def build_report(cfg, store, now):
                     "<th>ID</th><th>Company</th><th>Who</th><th>Client</th><th>Subject</th>"
                     "<th>Received</th><th>Status</th></tr>")
         for r in rows:
-            hours = _hours(cfg, r, now)
-            status = (f"Answered late, after {hours} office hours" if r["answered"]
-                      else f"No reply, {hours} office hours")
-            cells = [str(r["id"]), r["company"], r["owner"], _client(r),
-                     r["subject"] or "(no subject)", _when(cfg, r["received"]), status]
+            cells = [str(r[k]) for k in
+                     ("id", "company", "who", "client", "subject", "received", "status")]
             text.append("- #" + " | ".join(cells))
             html.append("<tr>" + "".join(f"<td>{escape(c)}</td>" for c in cells) + "</tr>")
         html.append("</table>")
 
     msg = EmailMessage()
-    msg["Subject"] = f"Missed emails today - {date}"
+    msg["Subject"] = text[0]
     msg["From"] = cfg.report_from
     msg["To"] = ", ".join(cfg.report_to)
     msg["Auto-Submitted"] = "auto-generated"
     msg.set_content("\n".join(text))
     msg.add_alternative("".join(html), subtype="html")
-    return msg, [r["id"] for r in new]
+    return msg
 
 
 def smtp_login(cfg):
@@ -124,14 +149,16 @@ def smtp_login(cfg):
 
 
 def send_report(cfg, store, now, connect=smtp_login):
-    msg, ids = build_report(cfg, store, now)
+    data = report_data(cfg, store, now)
+    msg = build_report(cfg, data)
     with connect(cfg) as server:
         server.send_message(msg)
     # Record the day first: a repeated report is worse than a repeated line in it.
     day = datetime.fromtimestamp(now, cfg.clock.tz).date().isoformat()
     store.run("INSERT OR REPLACE INTO report VALUES (?,?)", (day, now))
-    for i in ids:
-        store.run("UPDATE missed SET reported=? WHERE id=?", (now, i))
+    store.run("INSERT OR REPLACE INTO report_copy VALUES (?,?,?)", (day, now, json.dumps(data)))
+    for r in data["new"]:
+        store.run("UPDATE missed SET reported=? WHERE id=?", (now, r["id"]))
 
 
 def report_due(cfg, store, now):

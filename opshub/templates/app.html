@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% import "macros.html" as ui with context %}
+{% set admin = me.role == "admin" %}
+{% set menu = [("today", "today", "Today"), ("kpi", "kpi", "Team KPI"), ("reports", "reports", "Daily reports"), ("mailboxes", "mailboxes", "Mailboxes"), ("users", "users", "Users"), ("settings", "settings_page", "Settings")] if admin else [("today", "today", "My emails"), ("kpi", "kpi", "My KPI")] %}
+{% set tabs = [("today", "today", "Today"), ("kpi", "kpi", "Team KPI"), ("reports", "reports", "Reports"), ("more", "more", "More")] if admin else [("today", "today", "My emails"), ("kpi", "kpi", "My KPI"), ("more", "more", "More")] %}
+{% macro item(i) %}<a href="{{ url_for(i[1]) }}"{% if request.endpoint == i[1] %} aria-current="page"{% endif %}>{{ ui.icon(i[0]) }}<span>{{ i[2] }}</span></a>{% endmacro %}
+{% block body %}
+<a class="skip" href="#main">Skip to the page</a>
+<div class="shell">
+<nav class="side" aria-label="Main menu">
+{% if logos %}<img src="{{ url_for('brand', name=logos[0]) }}" alt="Company logo">{% endif %}
+<p class="name">{{ app_name }}</p>
+{% for i in menu %}{{ item(i) }}{% endfor %}
+</nav>
+<div class="page">
+<header class="top"><strong class="phone">{{ app_name }}</strong>{% block top %}{% endblock %}
+<div class="who"><span class="session" data-expires="{{ expires - now }}"><span class="desk">Session </span><span data-left></span></span>
+<details class="menu"><summary aria-label="Your account"><span class="avatar" aria-hidden="true">{{ me.full_name[:1] | upper }}</span><span class="desk"><strong>{{ me.full_name }}</strong><br><small>{{ "Administrator" if admin else "Staff" }}</small></span></summary>
+<div><a href="{{ url_for('account') }}">My account</a><form method="post" action="{{ url_for('sign_out') }}">{{ ui.mark() }}<button>Sign out</button></form></div></details></div></header>
+<main id="main">
+{% if flash %}<p class="flash" role="status">{{ flash }}</p>{% endif %}
+{% block main %}{% endblock %}
+</main>
+<nav class="tabs" aria-label="Main menu">{% for i in tabs %}{{ item(i) }}{% endfor %}</nav>
+</div></div>
+<dialog id="ending" aria-labelledby="ending-title"><h2 id="ending-title">Your session is ending</h2>
+<p>For your security, you will be signed out in <strong data-left></strong>. Please save your work.</p>
+<div class="row"><button type="button" data-close>Keep working</button>
+<form method="post" action="{{ url_for('sign_out') }}">{{ ui.mark() }}<button class="primary">Sign out now</button></form></div></dialog>
+<dialog id="ask" aria-labelledby="ask-text"><p id="ask-text"></p><div class="row"><button type="button" data-close>Cancel</button><button type="button" class="primary" data-yes>Yes, continue</button></div></dialog>
+{% endblock %}

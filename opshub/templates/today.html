@@ -1,0 +1,50 @@
+{% extends "app.html" %}
+{% block title %}{{ "Today" if admin else "My emails" }}{% endblock %}
+{% block top %}{% if admin and companies | length > 1 %}{{ ui.companies_filter("today", companies, co, {"tab": tab}) }}{% endif %}<span class="read-at muted small">{% if reading.last %}Mailboxes read: {{ when(reading.last) }}.{% if not reading.stale %} Next read: {{ when(reading.next) }}.{% endif %}{% else %}Mailboxes not read yet.{% endif %}</span>{% endblock %}
+{% block main %}
+
+{% macro act(name, label, primary=false, confirm="") %}<form method="post" action="{{ url_for(name, key=sel.key) }}"{% if confirm %} data-confirm="{{ confirm }}"{% endif %}>{{ ui.mark() }}<input type="hidden" name="tab" value="{{ tab }}"><input type="hidden" name="co" value="{{ co }}"><input type="hidden" name="shown" value="{{ now }}"><button{% if primary %} class="primary"{% endif %}>{{ label }}</button></form>{% endmacro %}
+{% set n = groups.missed | length %}
+{% set trouble = reading.stale or reading.bad %}
+<div><h1>{% if n %}{{ n }} client email{{ "" if n == 1 else "s" }} still need{{ "s" if n == 1 else "" }} a reply
+{% elif reading.stale %}Waiting for the mailbox reader
+{% else %}No missed emails{% if trouble %} in the mailboxes we could read{% endif %}{% endif %}</h1>
+<p class="muted">{{ groups.wait | length }} more {{ "is" if groups.wait | length == 1 else "are" }} still inside {{ limit | hours_text }}.{% if due_today %} {{ due_today }} of them reach{{ "es" if due_today == 1 else "" }} the limit today.{% endif %}</p></div>
+{% if reading.stale %}<p class="warning" role="status"><strong>This list may be old.</strong> Mailboxes were last read: {{ when(reading.last) }}.</p>
+{% elif reading.bad and admin %}<p class="warning" role="status"><strong>{{ reading.bad | length }} {{ "mailbox or staff list" if reading.bad | length == 1 else "mailboxes or staff lists" }} could not be read,</strong> so this list is not complete. <a href="{{ url_for('mailboxes') }}">See which</a></p>{% endif %}
+<div class="split card{% if opened %} opened{% endif %}">
+<section class="list" aria-label="Client emails">
+<nav class="filter" aria-label="Show">{% for t, label in [("missed", "Missed"), ("wait", "Waiting"), ("ask", "To check" if admin else "Asked"), ("closed", "Closed")] %}
+<a href="{{ url_for('today', tab=t, co=co or none) }}"{% if tab == t %} aria-current="true"{% endif %}>{{ label }} {{ groups[t] | length }}</a>{% endfor %}</nav>
+{% for i in groups[tab][:200] %}
+<a class="email" href="{{ url_for('today', tab=tab, co=co or none, item=i.key) }}"{% if sel and i.key == sel.key %} aria-current="true"{% endif %}>
+<span class="between"><strong>{{ i.client_name or i.client }}</strong><strong class="{{ 'late' if i.over >= 0 else '' }}">{% if i.state == "removed" %}Removed{% elif i.state == "ontime" %}On time{% elif i.state == "late" %}Late{% elif i.over >= 0 %}{{ hours(i.over) }} over{% else %}{{ hours(i.over) }} left{% endif %}</strong></span>
+<span class="cut">{{ i.subject or "(no subject)" }}</span><span class="muted">{{ person(i.owner) }}, {{ i.company }}</span>{{ ui.clock_bar(i, limit) }}</a>
+{% else %}<div class="empty"><strong>{{ "Nothing to show yet." if reading.stale else "Nothing here. Good work!" if tab in ("missed", "wait") else "Nothing here." }}</strong><p class="muted">Try another tab{{ ", or choose another company" if co }}.</p></div>
+{% endfor %}
+{% if groups[tab] | length > 200 %}<p class="empty muted">Showing the first 200.</p>{% endif %}
+</section>
+<section class="detail" aria-label="Selected email">
+{% if sel %}
+<a class="back" href="{{ url_for('today', tab=tab, co=co or none) }}">Back to the list</a>
+<div class="stack-s"><strong class="{{ 'late' if sel.over >= 0 else 'soon' }}">{% if sel.state == "removed" %}Removed, no reply needed{% elif sel.state == "ontime" %}Answered on time{% elif sel.state == "late" %}Answered late, {{ hours(sel.over) }} over the limit{% elif sel.over >= 0 %}Missed, {{ hours(sel.over) }} over the limit{% else %}Waiting, {{ hours(sel.over) }} left{% endif %}</strong>
+<h2>{{ sel.subject or "(no subject)" }}</h2><div class="wrap">{% if sel.client_name %}{{ sel.client_name }}, {% endif %}{{ sel.client }}</div></div>
+<dl class="facts"><div><dt>Sent to</dt><dd>{{ person(sel.owner) }}</dd></div><div><dt>Received</dt><dd>{{ when(sel.received) }}</dd></div><div><dt>Reply due</dt><dd>{{ when(sel.due) if sel.due else "Not set" }}</dd></div></dl>
+<div><div class="between small"><span>{{ hours(sel.seconds) }} used</span><span class="muted">Limit: {{ limit | hours_text }}</span></div>{{ ui.clock_bar(sel, limit) }}</div>
+{% if sel.tab == "ask" %}<p class="warning"><strong>{{ person(sel.ask.who) }} asks to remove this email.</strong><br>Reason: {{ sel.ask.reason }}</p>{% endif %}
+{% if not sel.ended %}
+{% if admin and sel.tab == "ask" %}<div class="row">{{ act("remove", "Agree, remove it", true) }}{{ act("keep", "Keep it, a reply is needed") }}</div>
+{% elif admin %}<div class="row">{% if chat %}{{ act("remind", "Remind " ~ person(sel.owner).split("@")[0] ~ " in Chat", true) }}{% endif %}<a class="button" href="{{ write }}" target="_blank" rel="noopener noreferrer">Write to the client</a>{{ act("answered", "Mark as answered", confirm="Mark the email from " ~ (sel.client_name or sel.client) ~ " as answered? The time until now is what counts in the KPI.") }}{{ act("remove", "No reply needed", confirm="Remove the email from " ~ (sel.client_name or sel.client) ~ "? It will not count in the KPI.") }}</div>
+<p class="muted small">Write to the client opens your own Gmail with the address, the subject and a Cc to {{ person(sel.owner) }} filled in. After you send it, press Mark as answered.{% if not chat %} Reminders are off, because no Google Chat link is set for {{ sel.company }}.{% endif %}</p>
+{% else %}<div class="row"><a class="button primary" href="{{ open }}" target="_blank" rel="noopener noreferrer">Reply in Gmail</a></div>
+<p class="muted small">This closes by itself after your reply. No need to update {{ app_name }}.</p>
+{% if sel.tab == "ask" %}<p class="muted">Your administrator will check your request.</p>
+{% elif sel.ask %}<p class="muted">Your administrator checked your request. A reply is needed.</p>
+{% else %}<details class="ask"><summary>Ask: no reply needed</summary><form method="post" action="{{ url_for('ask', key=sel.key) }}" class="stack">{{ ui.mark() }}<input type="hidden" name="tab" value="ask">
+{% call ui.field("reason", "Why is no reply needed?") %} maxlength="200" placeholder="For example: the client only said thank you"{% endcall %}<button>Send the request</button></form></details>{% endif %}
+{% endif %}{% endif %}
+<div><h3>What happened</h3><ol class="log">{% for t, text in log %}<li><time>{{ when(t) }}</time><span>{{ text }}</span></li>{% endfor %}</ol></div>
+{% else %}<p class="empty muted">Choose an email to see its details.</p>{% endif %}
+</section></div>
+
+{% endblock %}

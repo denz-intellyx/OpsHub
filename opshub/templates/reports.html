@@ -1,0 +1,17 @@
+{% extends "app.html" %}
+{% block title %}Daily reports{% endblock %}
+{% block main %}
+
+<div><h1>Daily reports</h1><p class="muted">Sent at {{ at }} on office days, even when nothing was missed, so you always know that {{ app_name }} is working.</p></div>
+<div class="split reports{% if opened %} opened{% endif %}">
+<nav class="card list" aria-label="Days">{% for x in days %}<a class="day" href="{{ url_for('reports', day=x.day) }}"{% if x.day == d.day %} aria-current="true"{% endif %}><span>{{ x.label }}</span><strong class="{{ 'late' if x.data.new else '' }}">{{ x.data.new | length }} missed</strong></a>{% endfor %}</nav>
+<article class="card detail"><a class="back" href="{{ url_for('reports') }}">Back to the list</a>
+<p class="muted small">From: {{ sender }}<br>To: {{ to }}<br>Status: {% if d.sent %}Sent {{ when(d.sent) }}{% elif office_day %}Preview. It is sent at {{ at }}{% else %}Preview. Today is not an office day, so no report is sent{% endif %}</p>
+<h2>What was missed today, {{ d.data.date }}</h2>
+<p>{{ d.data.new | length }} new, {{ d.data.earlier | length }} still unanswered from earlier days. {{ d.data.healthy }} mailbox{{ "" if d.data.healthy == 1 else "es" }} checked.</p>
+{% if d.data.problems or not d.data.healthy %}<div class="warning"><strong>This report is not complete.</strong> {% if d.data.problems %}These could not be read:<ul>{% for p in d.data.problems %}<li>{{ p.name }}</li>{% endfor %}</ul>{% else %}No mailbox has been read.{% endif %}</div>{% endif %}
+{% for title, rows in [("Missed today", d.data.new), ("Still unanswered from earlier", d.data.earlier)] %}
+<h3>{{ title }} ({{ rows | length }})</h3>{% for r in rows %}<div class="line"><strong>{{ person(r.who) }}</strong> ({{ r.company }})<br><span class="wrap">{{ r.client }}: {{ r.subject }}</span><br><span class="muted">Received {{ r.received }}. {{ r.status }}</span></div>{% else %}<p class="muted">None.</p>{% endfor %}{% endfor %}
+</article></div>
+
+{% endblock %}

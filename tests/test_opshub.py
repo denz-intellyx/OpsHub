@@ -233,7 +233,7 @@ def test_unreadable_mailbox_is_reported_not_judged(cfg, store, broken):
     go(cfg, store, g, at(4, 10))
     g.broken.add(broken)
     assert go(cfg, store, g, at(15)) == []
-    text = notify.build_report(cfg, store, at(15))[0].get_body(("plain",)).get_content()
+    text = notify.build_report(cfg, notify.report_data(cfg, store, at(15))).get_body(("plain",)).get_content()
     assert "not complete" in text and "HTTP 40" in text
 
 
@@ -322,16 +322,16 @@ def test_report(cfg, store):
     notify.send_report(cfg, store, at(7, 18), smtp)
     assert not notify.report_due(cfg, store, at(7, 18, 15))
     [m] = smtp.sent
-    assert m["Subject"] == "Missed emails today - January 7, 2027"
+    assert m["Subject"] == "What was missed today, January 7, 2027"
     assert m["To"] == "owner@example.com"
     text = m.get_body(("plain",)).get_content()
     assert "1 new, 0 still" in text and ANA in text and "joe@client.com" in text
     assert "&lt;b&gt;Price" in m.get_body(("html",)).get_content()
     # next day it moves to the second list
-    text = notify.build_report(cfg, store, at(8, 18))[0].get_body(("plain",)).get_content()
+    text = notify.build_report(cfg, notify.report_data(cfg, store, at(8, 18))).get_body(("plain",)).get_content()
     assert "0 new, 1 still" in text
     store.run("UPDATE missed SET dismissed=1")
-    assert "0 new, 0 still" in notify.build_report(cfg, store, at(8, 18))[0].get_body(("plain",)).get_content()
+    assert "0 new, 0 still" in notify.build_report(cfg, notify.report_data(cfg, store, at(8, 18))).get_body(("plain",)).get_content()
 
 
 def test_no_report_on_weekend_or_holiday(cfg, store):

@@ -16,3 +16,12 @@ jobs:
       - run: pip install -r requirements.txt pytest==8.4.2
       - run: python -m pytest -q
       - run: docker build -t opshub .
+      - name: Start the web app with its real limits
+        run: |
+          cp config.example.toml config.toml
+          sed -e 's/^OPSHUB_SECRET=.*/OPSHUB_SECRET=only-for-this-test-only-for-this-test/' .env.example > .env
+          mkdir -p brand
+          docker compose up -d --no-deps --no-build --wait --wait-timeout 90 web
+          curl -fsS http://127.0.0.1:3400/sign-in | grep -q "Sign in"
+          docker compose logs web && docker stats --no-stream
+          docker compose down -v

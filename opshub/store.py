@@ -20,6 +20,17 @@ CREATE TABLE IF NOT EXISTS missed (
 CREATE TABLE IF NOT EXISTS status (
   name TEXT PRIMARY KEY, company TEXT, last_ok REAL, error TEXT);
 CREATE TABLE IF NOT EXISTS report (day TEXT PRIMARY KEY, sent REAL);
+CREATE TABLE IF NOT EXISTS report_copy (day TEXT PRIMARY KEY, sent REAL, data TEXT);
+CREATE TABLE IF NOT EXISTS ontime (
+  owner TEXT, rfc_id TEXT, company TEXT, mailbox TEXT, gmail_id TEXT, client TEXT,
+  client_name TEXT, subject TEXT, received REAL, answered REAL, PRIMARY KEY (owner, rfc_id));
+CREATE INDEX IF NOT EXISTS ontime_received ON ontime (received);
+CREATE TABLE IF NOT EXISTS request (
+  owner TEXT, rfc_id TEXT, who TEXT, reason TEXT, asked REAL, decided REAL,
+  PRIMARY KEY (owner, rfc_id));
+CREATE TABLE IF NOT EXISTS item_event (owner TEXT, rfc_id TEXT, ts REAL, kind TEXT, text TEXT);
+CREATE INDEX IF NOT EXISTS item_event_of ON item_event (owner, rfc_id);
+CREATE TABLE IF NOT EXISTS setting (name TEXT PRIMARY KEY, value TEXT);
 """
 
 
@@ -53,6 +64,15 @@ class Store:
             mailbox, gmail_id, thread_id, ts, r.kind, company, r.owner,
             r.rfc_id or gmail_id, json.dumps(r.refs), r.client, r.client_name,
             json.dumps(r.parties), r.subject))
+
+    def settings(self):
+        """Values saved on the Settings page. They win over config.toml."""
+        return {r["name"]: json.loads(r["value"]) for r in self.query("SELECT * FROM setting")}
+
+    def save_settings(self, values):
+        with self.lock, self.db:
+            self.db.executemany("INSERT OR REPLACE INTO setting VALUES (?,?)",
+                                [(k, json.dumps(v)) for k, v in values.items()])
 
     def settle(self, emails):
         """Mark client emails as finished, so later checks do not look at them again."""

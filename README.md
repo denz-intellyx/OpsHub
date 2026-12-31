@@ -46,6 +46,7 @@ Remove it with `dismiss` and its ID from the report.
    chown 10001 config.toml secrets/google-key.json
    chmod 600 .env secrets/google-key.json
 
+   mkdir brand                          # logos, see "Web app"
    docker compose build
    docker compose run --rm worker check     # tests every connection, sends nothing
    docker compose run --rm worker scan      # reads the mailboxes, sends nothing
@@ -58,10 +59,11 @@ The key can read headers in every mailbox. Keep it on the VPS only.
 
 ### Resource use
 
-`docker-compose.yml` caps the app at 256 MB of memory and half a CPU core.
-In a test with 40 mailboxes, a year of history and 1,000 new emails per mailbox, it peaked at 115 MB.
+`docker-compose.yml` caps the reader at 256 MB and half a CPU core, and the web app at 192 MB and a quarter core.
+In a test with 40 mailboxes, a year of history and 1,000 new emails per mailbox, the reader peaked at 115 MB.
 A routine check then used about 0.2 seconds of CPU. The first read is slowed on purpose and can take an hour or more.
-See the live use with `docker stats opshub-worker-1`.
+In a test with 40,000 emails and 20 sign-ins at once, the web app peaked at 128 MB.
+See the live use with `docker stats opshub-worker-1 opshub-web-1`.
 
 ### Daily use
 
@@ -70,6 +72,51 @@ docker compose exec worker python -m opshub preview      # report as it stands n
 docker compose exec worker python -m opshub dismiss 12   # item 12 needed no reply
 docker compose logs --tail 50 worker
 ```
+
+## Web app
+
+| Page | Who | What for |
+|---|---|---|
+| Today | Administrator | Missed, waiting, to check and closed emails. Remind in Chat, write to the client, close an email |
+| My emails, My KPI | Staff | Their own emails and score only. Reply in Gmail, or ask to remove an email |
+| Team KPI | Administrator | On-time score per person, with an Excel download |
+| Daily reports, Mailboxes | Administrator | Every report sent, and proof that every mailbox is read |
+| Users, Settings | Administrator | Approvals, 2FA resets, activity record, office hours, holidays, limit |
+
+On-time score = answered on time / (on time + late + still missed). Removed emails do not count.
+Values saved on the Settings page win over `config.toml`.
+
+**Mark as answered** is for a reply written as a new email, because Gmail does not link it to the client's email.
+A late email stays late.
+
+### Setup
+
+1. Fill in the web part of `.env`. `OPSHUB_URL` must be the real https address.
+2. Put logos made for a dark background in `brand/`: `logo-1.png` (shown everywhere), more `logo-*.png` (sign-in page),
+   and `icon.png` (square, 512 px). Logos stay out of GitHub. Without them the app shows its name.
+3. Point the front web server at the web app, on its own address. For Caddy:
+
+   ```
+   opshub.example.com {
+       reverse_proxy 127.0.0.1:3400
+   }
+   ```
+
+   If Caddy runs in Docker, set `WEB_BIND` to a Docker bridge address that only containers can reach, and use that address here.
+4. `docker compose up -d`. The administrator gets an email with a setup link that works for 1 hour.
+   For a new link: `docker compose exec web python -m opshub admin-link`
+
+### Users and security
+
+- **New user:** registers with a company email, confirms it, then the administrator approves it on the Users page.
+  The first sign-in sets up an authenticator app and shows 10 recovery codes once.
+- **Lost phone:** use a recovery code, or the administrator presses **Reset 2FA**.
+- **Change the administrator:** change `ADMIN_EMAIL` and run `docker compose up -d`. The old one stays an administrator until suspended on the Users page.
+- **Change the session time:** `SESSION_TIMEOUT_MINUTES` (default 45). It counts from sign-in and is not extended.
+- 5 wrong tries pause sign-in for 15 minutes. Administrator changes need a 2FA code from the last 15 minutes.
+- New passwords are checked against known leaks at haveibeenpwned.com. Only the first 5 characters of a hash are sent.
+- **Backup:** `docker compose exec web python -c "import sqlite3; sqlite3.connect('/data/opshub.db').execute(\"VACUUM INTO '/data/backup.db'\")"`,
+  then `docker compose cp web:/data/backup.db .`. Keep `.env` in a safe place too, because 2FA needs `OPSHUB_SECRET`.
 
 ### Tests
 

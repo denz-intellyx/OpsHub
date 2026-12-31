@@ -1,0 +1,12 @@
+{% extends "auth.html" %}
+{% block title %}Almost there!{% endblock %}
+{% block card %}
+<div><h1>Almost there!</h1><p class="muted">{{ 'Enter one of your recovery codes. Each code works once.' if recovery else 'Enter the 6-digit code from your authenticator app.' }}</p></div>
+{{ ui.error_box(error) }}
+<form method="post" class="stack">{{ ui.mark() }}
+{% if recovery %}<input type="hidden" name="recovery" value="1">{{ ui.field("code", "Recovery code") }}
+{% else %}{{ ui.code() }}{% endif %}
+<button class="primary">Open {{ app_name }}</button>
+{% if recovery %}<a class="button" href="{{ url_for('code') }}">Use my authenticator app</a>
+{% else %}<a class="button" href="{{ url_for('code', recovery=1) }}">Use a recovery code</a>{% endif %}</form>
+{% endblock %}
