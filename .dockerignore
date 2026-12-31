@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+# Live settings, secrets and data never go to GitHub
+config.toml
+.env
+secrets/
+data/
+*.db
+*.json
+.git
+.github
+tests

@@ -1,0 +1,147 @@
+"""Scan mailboxes, then work out which client emails passed the limit unanswered."""
+import json
+import logging
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+
+from .classify import classify, same_client
+from .google import GoogleError
+
+log = logging.getLogger("opshub")
+SKIPPED_KEEP_DAYS = 60
+STOP_AFTER_OLD = 5
+
+
+def scan_mailbox(cfg, store, google, company, me, mailboxes, now):
+    user = me[0]
+    cutoff = now - cfg.lookback_days * 86400
+    box = google.mailbox(user)
+    seen = store.seen(user)
+    drafts = {i for page in box.pages("DRAFT") for i in page}
+    old_in_a_row = 0
+    for page in box.pages():
+        for gmail_id in page:
+            if gmail_id in drafts:
+                continue
+            ts = seen.get(gmail_id)
+            if ts is None:
+                try:
+                    m = box.message(gmail_id)
+                except GoogleError as e:
+                    if e.status == 404:  # deleted since it was listed
+                        continue
+                    raise
+                ts = int(m["internalDate"]) / 1000
+                labels = m.get("labelIds", [])
+                if ts >= cutoff and "DRAFT" not in labels:
+                    record = classify(m.get("payload", {}).get("headers", []), labels, me,
+                                      mailboxes, cfg.own_domains, cfg.ignore_senders,
+                                      cfg.client_domains)
+                    store.add(user, company.name, gmail_id, m["threadId"], ts, record)
+            # Newest come first, so a run of old ones means the rest are older.
+            old_in_a_row = old_in_a_row + 1 if ts < cutoff else 0
+            if old_in_a_row == STOP_AFTER_OLD:
+                return
+
+
+def scan(cfg, store, google, now):
+    """Read every mailbox. Returns the mailboxes that could not be read."""
+    jobs, failed = [], set()
+    for company in cfg.companies:
+        name = f"{company.name} staff list"
+        try:
+            users = google.users(company)
+            store.set_status(name, company.name, now)
+        except GoogleError as e:
+            log.error("%s: %s", name, e)
+            store.set_status(name, company.name, now, str(e))
+            failed |= {r["name"] for r in
+                       store.query("SELECT name FROM status WHERE company=?", (company.name,))}
+            continue
+        jobs += [(company, me) for me in users if me[0] not in company.exclude]
+        # Forget the health of mailboxes that were removed, suspended or excluded.
+        active = {name} | {me[0] for c, me in jobs if c is company}
+        for r in store.query("SELECT name FROM status WHERE company=?", (company.name,)):
+            if r["name"] not in active:
+                store.run("DELETE FROM status WHERE name=?", (r["name"],))
+    mailboxes = {a for _, me in jobs for a in me}
+
+    def work(job):
+        company, me = job
+        try:
+            scan_mailbox(cfg, store, google, company, me, mailboxes, now)
+            store.set_status(me[0], company.name, now)
+        except Exception as e:  # one bad mailbox must not stop the others
+            log.error("%s: %s", me[0], e, exc_info=not isinstance(e, GoogleError))
+            store.set_status(me[0], company.name, now, str(e) or type(e).__name__)
+            return me[0]
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        failed |= {f for f in pool.map(work, jobs) if f}
+    keep = max(SKIPPED_KEEP_DAYS, cfg.lookback_days + 1)
+    store.run("DELETE FROM message WHERE kind='skip' AND ts<?", (now - keep * 86400,))
+    log.info("scanned %d mailboxes, %d with errors", len(jobs), len(failed))
+    return failed
+
+
+def conversations(store):
+    """One entry per wait: the client's first unanswered email up to our next reply."""
+    by_thread, by_ref = defaultdict(list), defaultdict(list)
+    for r in store.query("SELECT * FROM message WHERE kind='out'"):
+        reply = (r["ts"], json.loads(r["parties"]))
+        by_thread[r["mailbox"], r["thread_id"]].append(reply)
+        for ref in json.loads(r["refs"]):
+            by_ref[ref].append(reply)
+
+    emails = {}
+    for m in store.query("SELECT * FROM message WHERE kind='in' ORDER BY ts, mailbox"):
+        # A shared address leaves one copy per member: treat them as one email.
+        e = emails.setdefault((m["owner"], m["rfc_id"]), {"row": m, "boxes": set(), "answers": []})
+        e["boxes"].add(m["mailbox"])
+        people = json.loads(m["parties"])
+        e["answers"] += [
+            ts for ts, sent_to in by_thread[m["mailbox"], m["thread_id"]] + by_ref[m["rfc_id"]]
+            if ts > m["ts"] and any(same_client(p, s) for p in people for s in sent_to)]
+
+    waits = {}
+    for (owner, rfc_id), e in emails.items():
+        refs = json.loads(e["row"]["refs"])
+        answered = min(e["answers"], default=None)
+        wait = waits.setdefault((owner, refs[0] if refs else rfc_id, answered),
+                                {"first": e["row"], "answered": answered, "boxes": set()})
+        wait["boxes"] |= e["boxes"]
+    return list(waits.values())
+
+
+def evaluate(cfg, store, google, now, failed=frozenset()):
+    """Update the missed list. Mailboxes that failed this scan are left as they were."""
+    known = {(r["owner"], r["rfc_id"]): r for r in store.query("SELECT * FROM missed")}
+    for w in conversations(store):
+        m = w["first"]
+        if w["boxes"] & failed:
+            continue
+        old = known.get((m["owner"], m["rfc_id"]))
+        late = cfg.clock.elapsed(m["ts"], w["answered"] or now) >= cfg.limit_seconds
+        if old:
+            if not late and not old["reported"]:
+                store.run("DELETE FROM missed WHERE id=?", (old["id"],))
+            elif old["answered"] != w["answered"]:
+                store.run("UPDATE missed SET answered=? WHERE id=?", (w["answered"], old["id"]))
+        elif late:
+            if w["answered"] is None and _is_spam(google, m):
+                store.run("UPDATE message SET kind='skip', client='', client_name='', subject='' "
+                          "WHERE rfc_id=? AND owner=?", (m["rfc_id"], m["owner"]))
+                continue
+            store.run("""INSERT INTO missed (owner, rfc_id, company, mailbox, gmail_id, client,
+                         client_name, subject, received, answered) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                      (m["owner"], m["rfc_id"], m["company"], m["mailbox"], m["gmail_id"],
+                       m["client"], m["client_name"], m["subject"], m["ts"], w["answered"]))
+
+
+def _is_spam(google, m):
+    """Staff may have moved it to spam after we first read it."""
+    try:
+        return "SPAM" in (google.mailbox(m["mailbox"]).labels(m["gmail_id"]) or [])
+    except GoogleError as e:
+        log.warning("could not recheck an email in %s: %s", m["mailbox"], e)
+        return False
