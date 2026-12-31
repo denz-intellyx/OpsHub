@@ -9,6 +9,7 @@ from .google import GoogleError
 
 log = logging.getLogger("opshub")
 SKIPPED_KEEP_DAYS = 60
+WORKERS = 2  # mailboxes read at the same time
 STOP_AFTER_OLD = 5
 
 
@@ -16,7 +17,7 @@ def scan_mailbox(cfg, store, google, company, me, mailboxes, now):
     user = me[0]
     cutoff = now - cfg.lookback_days * 86400
     box = google.mailbox(user)
-    seen = store.seen(user)
+    seen = store.seen(user, cutoff - 30 * 86400)
     drafts = {i for page in box.pages("DRAFT") for i in page}
     old_in_a_row = 0
     for page in box.pages():
@@ -76,7 +77,7 @@ def scan(cfg, store, google, now):
             store.set_status(me[0], company.name, now, str(e) or type(e).__name__)
             return me[0]
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
         failed |= {f for f in pool.map(work, jobs) if f}
     keep = max(SKIPPED_KEEP_DAYS, cfg.lookback_days + 1)
     store.run("DELETE FROM message WHERE kind='skip' AND ts<?", (now - keep * 86400,))
@@ -85,19 +86,26 @@ def scan(cfg, store, google, now):
 
 
 def conversations(store):
-    """One entry per wait: the client's first unanswered email up to our next reply."""
+    """One entry per wait: the client's first unanswered email up to our next reply.
+
+    Only looks at client emails that are not settled yet, and replies newer than those.
+    """
+    pending = store.query("SELECT * FROM message WHERE kind='in' AND settled=0 ORDER BY ts, mailbox")
+    if not pending:
+        return []
     by_thread, by_ref = defaultdict(list), defaultdict(list)
-    for r in store.query("SELECT * FROM message WHERE kind='out'"):
+    for r in store.query("SELECT mailbox, thread_id, ts, parties, refs FROM message "
+                         "WHERE kind='out' AND ts>?", (pending[0]["ts"],)):
         reply = (r["ts"], json.loads(r["parties"]))
         by_thread[r["mailbox"], r["thread_id"]].append(reply)
         for ref in json.loads(r["refs"]):
             by_ref[ref].append(reply)
 
     emails = {}
-    for m in store.query("SELECT * FROM message WHERE kind='in' ORDER BY ts, mailbox"):
+    for m in pending:
         # A shared address leaves one copy per member: treat them as one email.
-        e = emails.setdefault((m["owner"], m["rfc_id"]), {"row": m, "boxes": set(), "answers": []})
-        e["boxes"].add(m["mailbox"])
+        e = emails.setdefault((m["owner"], m["rfc_id"]), {"row": m, "copies": [], "answers": []})
+        e["copies"].append((m["mailbox"], m["gmail_id"], m["ts"]))
         people = json.loads(m["parties"])
         e["answers"] += [
             ts for ts, sent_to in by_thread[m["mailbox"], m["thread_id"]] + by_ref[m["rfc_id"]]
@@ -108,8 +116,8 @@ def conversations(store):
         refs = json.loads(e["row"]["refs"])
         answered = min(e["answers"], default=None)
         wait = waits.setdefault((owner, refs[0] if refs else rfc_id, answered),
-                                {"first": e["row"], "answered": answered, "boxes": set()})
-        wait["boxes"] |= e["boxes"]
+                                {"first": e["row"], "answered": answered, "copies": []})
+        wait["copies"] += e["copies"]
     return list(waits.values())
 
 
@@ -118,7 +126,7 @@ def evaluate(cfg, store, google, now, failed=frozenset()):
     known = {(r["owner"], r["rfc_id"]): r for r in store.query("SELECT * FROM missed")}
     for w in conversations(store):
         m = w["first"]
-        if w["boxes"] & failed:
+        if failed.intersection(c[0] for c in w["copies"]):
             continue
         old = known.get((m["owner"], m["rfc_id"]))
         late = cfg.clock.elapsed(m["ts"], w["answered"] or now) >= cfg.limit_seconds
@@ -136,6 +144,22 @@ def evaluate(cfg, store, google, now, failed=frozenset()):
                          client_name, subject, received, answered) VALUES (?,?,?,?,?,?,?,?,?,?)""",
                       (m["owner"], m["rfc_id"], m["company"], m["mailbox"], m["gmail_id"],
                        m["client"], m["client_name"], m["subject"], m["ts"], w["answered"]))
+        # An unread mailbox could still hold an earlier reply, so wait for a full scan.
+        if w["answered"] and not failed:
+            store.settle([c[:2] for c in w["copies"]])
+
+
+def dismiss(store, item_id, now):
+    """Drop a missed email that needed no reply. A newer client email still counts."""
+    rows = store.query("SELECT * FROM missed WHERE id=?", (item_id,))
+    if not rows:
+        return False
+    shown = rows[0]["reported"] or now
+    for w in conversations(store):
+        if (w["first"]["owner"], w["first"]["rfc_id"]) == (rows[0]["owner"], rows[0]["rfc_id"]):
+            store.settle([c[:2] for c in w["copies"] if c[2] <= shown])
+    store.run("UPDATE missed SET dismissed=? WHERE id=?", (now, item_id))
+    return True
 
 
 def _is_spam(google, m):

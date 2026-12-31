@@ -1,4 +1,4 @@
-"""Commands: check, scan, preview, run, dismiss, healthy."""
+"""Commands: check, scan, preview, run, dismiss."""
 import argparse
 import logging
 import os
@@ -35,7 +35,8 @@ def run(cfg, store, google):
         started = time.time()
         try:
             cycle(cfg, store, google)
-            heartbeat.touch()
+            # Docker calls the app unhealthy when three scans in a row are missing.
+            heartbeat.write_text(str(int(time.time() + cfg.scan_minutes * 180)))
         except Exception:
             log.exception("scan failed, will retry")
         time.sleep(max(5, cfg.scan_minutes * 60 - (time.time() - started)))
@@ -80,7 +81,6 @@ def main(argv=None):
     sub.add_parser("scan", help="read the mailboxes once, send nothing")
     sub.add_parser("preview", help="print the report as it stands, send nothing")
     sub.add_parser("run", help="scan on schedule, warn and report")
-    sub.add_parser("healthy", help="used by Docker")
     d = sub.add_parser("dismiss", help="remove a missed email that needed no reply")
     d.add_argument("id", type=int)
     args = p.parse_args(argv)
@@ -88,15 +88,11 @@ def main(argv=None):
                         format="%(asctime)s %(levelname)s %(message)s")
     try:
         cfg = load()
-        if args.command == "healthy":
-            beat = Path(cfg.db_path).with_name("heartbeat")
-            return 0 if beat.exists() and time.time() - beat.stat().st_mtime < (
-                cfg.scan_minutes * 60 * 3) else 1
         if args.command == "check":
             return 0 if check(cfg, Google(cfg.key_file)) else 1
         store = Store(cfg.db_path)
         if args.command == "dismiss":
-            n = store.run("UPDATE missed SET dismissed=? WHERE id=?", (time.time(), args.id))
+            n = engine.dismiss(store, args.id, time.time())
             print("Dismissed." if n else "No missed email has that ID.")
             return 0 if n else 1
         if args.command == "preview":

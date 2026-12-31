@@ -237,6 +237,38 @@ def test_unreadable_mailbox_is_reported_not_judged(cfg, store, broken):
     assert "not complete" in text and "HTTP 40" in text
 
 
+def test_settled_emails_are_not_looked_at_again(cfg, store):
+    g = FakeGoogle()
+    g.put(ANA, "1", at(4), mail("joe@client.com", ANA))
+    g.put(ANA, "2", at(5), mail(ANA, "joe@client.com", "m2", "m1"), labels=("SENT",))
+    go(cfg, store, g, at(5, 10))
+    assert engine.conversations(store) == []
+    g.put(ANA, "3", at(5, 11), mail("joe@client.com", ANA, "m3", "m1 m2"))
+    [m] = go(cfg, store, g, at(15))
+    assert m["rfc_id"] == "<m3>"
+
+
+def test_nothing_is_settled_while_a_mailbox_is_unread(cfg, store):
+    g = FakeGoogle()
+    g.put(ANA, "1", at(4), mail("joe@client.com", ANA))
+    g.put(ANA, "2", at(8), mail(ANA, "joe@client.com", "m2", "m1"), labels=("SENT",))
+    g.put(BEN, "9", at(5), mail(BEN, "joe@client.com", "m3", "m1"), "other", ("SENT",))
+    g.broken.add(BEN)
+    assert len(go(cfg, store, g, at(8, 10))) == 1
+    g.broken.clear()
+    assert go(cfg, store, g, at(8, 11)) == []  # Ben had answered in time
+
+
+def test_new_email_after_a_dismissed_one_still_counts(cfg, store):
+    g = FakeGoogle()
+    g.put(ANA, "1", at(4), mail("joe@client.com", ANA))
+    [m] = go(cfg, store, g, at(7))
+    assert engine.dismiss(store, m["id"], at(7)) and not engine.dismiss(store, 99, at(7))
+    g.put(ANA, "2", at(8), mail("joe@client.com", ANA, "m2", "m1"))
+    old, new = go(cfg, store, g, at(15))
+    assert old["dismissed"] and new["rfc_id"] == "<m2>" and not new["dismissed"]
+
+
 # Warning and report
 
 def missed_one(cfg, store, **extra):

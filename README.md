@@ -56,6 +56,13 @@ Remove it with `dismiss` and its ID from the report.
 The key can read headers in every mailbox. Keep it on the VPS only.
 `config.toml`, `.env`, `secrets/` and the database are ignored by Git.
 
+### Resource use
+
+`docker-compose.yml` caps the app at 256 MB of memory and half a CPU core.
+In a test with 40 mailboxes, a year of history and 1,000 new emails per mailbox, it peaked at 115 MB.
+A routine check then used about 0.2 seconds of CPU. The first read is slowed on purpose and can take an hour or more.
+See the live use with `docker stats opshub-worker-1`.
+
 ### Daily use
 
 ```sh
