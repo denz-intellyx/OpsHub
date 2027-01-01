@@ -1,4 +1,4 @@
-"""Commands: check, scan, preview, run, dismiss, web, admin-link."""
+"""Commands: check, scan, preview, run, dismiss, web, admin-link, reset-2fa."""
 import argparse
 import logging
 import os
@@ -82,7 +82,8 @@ def main(argv=None):
     sub.add_parser("preview", help="print the report as it stands, send nothing")
     sub.add_parser("run", help="scan on schedule, warn and report")
     sub.add_parser("web", help="serve the web app")
-    sub.add_parser("admin-link", help="print a new one-hour setup link for the administrator")
+    sub.add_parser("admin-link", help="print a new one-hour setup link for the login")
+    sub.add_parser("reset-2fa", help="turn 2FA off after a lost phone, so the next sign-in sets it up again")
     d = sub.add_parser("dismiss", help="remove a missed email that needed no reply")
     d.add_argument("id", type=int)
     args = p.parse_args(argv)
@@ -93,9 +94,9 @@ def main(argv=None):
         if args.command == "check":
             return 0 if check(cfg, Google(cfg.key_file)) else 1
         store = Store(cfg.db_path)
-        if args.command in ("web", "admin-link"):
+        if args.command in ("web", "admin-link", "reset-2fa"):
             from . import web  # only the web service loads these libraries
-            return web.serve(cfg, store) if args.command == "web" else web.admin_link(cfg, store)
+            return {"web": web.serve, "admin-link": web.admin_link, "reset-2fa": web.reset_2fa}[args.command](cfg, store)
         if args.command != "run":  # run reads them again before every scan
             cfg = with_settings(cfg, store.settings())
         if args.command == "dismiss":

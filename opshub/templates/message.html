@@ -2,5 +2,5 @@
 {% block title %}{{ title }}{% endblock %}
 {% block card %}
 <div><h1>{{ title }}</h1><p class="muted">{{ text }}</p></div>
-<a class="button primary" href="{{ url_for('today' if me else 'sign_in') }}">{{ 'Back to ' ~ app_name if me else 'Go to sign in' }}</a>
+<a class="button primary" href="{{ url_for('dashboard' if me else 'sign_in') }}">{{ 'Back to ' ~ app_name if me else 'Go to sign in' }}</a>
 {% endblock %}

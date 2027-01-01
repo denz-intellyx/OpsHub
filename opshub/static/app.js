@@ -59,11 +59,16 @@ $$("form").forEach((form) => form.addEventListener("submit", (e) => {
     box.showModal();
     return;
   }
+  if (e.submitter && "file" in e.submitter.dataset) return;  // a download leaves the page as it is
   setTimeout(() => $$("button", form).forEach((b) => { b.disabled = true; }), 0);
 }));
 window.addEventListener("pageshow", () => $$("button:disabled").forEach((b) => { b.disabled = false; }));
 $$("[data-close]").forEach((b) => b.addEventListener("click", () => b.closest("dialog").close()));
 document.addEventListener("click", (e) => { const m = $(".menu[open]"); if (m && !m.contains(e.target)) m.open = false; });
+
+// Lists and ticks apply at once
+$$("[data-go]").forEach((e) => e.addEventListener("change", () => e.form.requestSubmit()));
+$$("[data-go-button]").forEach((b) => { b.hidden = true; });
 
 $$("[data-show]").forEach((b) => {
   b.hidden = false;

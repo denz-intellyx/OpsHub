@@ -8,7 +8,7 @@ from email.utils import getaddresses
 HEADERS = [
     "From", "To", "Cc", "Reply-To", "Subject", "Message-ID", "In-Reply-To",
     "References", "Auto-Submitted", "Precedence", "List-Id", "List-Unsubscribe",
-    "X-Autoreply", "X-Original-From", "X-Original-Sender",
+    "X-Autoreply", "X-Original-From", "X-Original-Sender", "Sender", "Content-Class",
 ]
 BULK_LABELS = {"SPAM", "CATEGORY_PROMOTIONS", "CATEGORY_SOCIAL", "CATEGORY_FORUMS"}
 ROBOTS = re.compile(
@@ -26,7 +26,7 @@ FREE_MAIL = {
 @dataclass
 class Record:
     kind: str  # "in" (needs an answer), "out" (our reply) or "skip"
-    owner: str = ""
+    owner: str = ""  # in: who must answer; out: who wrote it
     rfc_id: str = ""
     refs: tuple = ()
     client: str = ""
@@ -63,6 +63,10 @@ def matches(address: str, rules) -> bool:
     """A rule is a full address or a domain; a domain also covers its subdomains."""
     d = domain(address)
     return address in rules or any(d == r or d.endswith("." + r) for r in rules)
+
+
+def kind(address: str, suppliers) -> str:
+    return "supplier" if matches(address, suppliers) else "client"
 
 
 def same_client(a: str, b: str) -> bool:
@@ -104,13 +108,16 @@ def classify(headers, labels, me, mailboxes, own_domains,
 
     if own(address):
         external = tuple(a for a in to + cc if not own(a))
-        return Record("out", rfc_id=rfc_id, refs=refs, parties=external) if external else SKIP
+        return Record("out", address, rfc_id=rfc_id, refs=refs, parties=external) if external else SKIP
 
     if not via_own_group and (
         "list-id" in h or "list-unsubscribe" in h
         or h.get("precedence", "").strip().lower() in {"bulk", "list", "junk"}
     ):
         return SKIP
+    if "calendar-notification@google.com" in h.get("sender", "").lower() \
+            or "calendarmessage" in h.get("content-class", "").lower():
+        return SKIP  # meeting invites and their answers
     if ROBOTS.search(address.rpartition("@")[0]) or matches(address, ignore):
         return SKIP
     if clients and not matches(address, clients):

@@ -2,7 +2,7 @@
 {% block title %}More{% endblock %}
 {% block main %}
 
-<h1>More</h1><nav class="card more" aria-label="More pages">{% for i in menu if i[0] in ("mailboxes", "users", "settings") %}{{ item(i) }}{% endfor %}<a href="{{ url_for('account') }}">{{ ui.icon("users") }}<span>My account</span></a>
+<h1>More</h1><nav class="card more" aria-label="More pages">{% for i in menu if i[0] in ("mailboxes", "settings") %}{{ item(i) }}{% endfor %}<a href="{{ url_for('account') }}">{{ ui.icon("user") }}<span>My sign-in</span></a>
 <form method="post" action="{{ url_for('sign_out') }}">{{ ui.mark() }}<button>Sign out</button></form></nav>
 
 {% endblock %}

@@ -8,6 +8,8 @@ from html import escape
 
 import requests
 
+from .classify import kind
+
 CHAT_BATCH = 20
 
 
@@ -28,19 +30,24 @@ def _plain(text):
     return re.sub(r"[<>*_~`]", "", text)[:200]
 
 
+def _clients(cfg, rows):
+    """Warnings and the daily report are about clients, not suppliers."""
+    return [r for r in rows if kind(r["client"], cfg.suppliers) == "client"]
+
+
 def warn(cfg, store, now, post=requests.post):
     """Post new unanswered emails to each company's Chat space. Returns errors."""
-    errors = []
+    errors, names = [], store.people()
     for company in cfg.companies:
         if not company.chat_webhook:
             continue
-        rows = store.query("""SELECT * FROM missed WHERE company=? AND warned IS NULL AND
-                              answered IS NULL AND dismissed IS NULL ORDER BY owner, received""",
-                           (company.name,))
+        rows = _clients(cfg, store.query(
+            """SELECT * FROM missed WHERE company=? AND warned IS NULL AND
+               answered IS NULL AND dismissed IS NULL ORDER BY owner, received""", (company.name,)))
         for i in range(0, len(rows), CHAT_BATCH):
             batch = rows[i:i + CHAT_BATCH]
             lines = [f"*Client emails with no reply after {cfg.limit_seconds / 3600:g} office hours*"]
-            lines += [f"• {r['owner']}: {_plain(_client(r))}, \"{_plain(r['subject'] or 'no subject')}\", "
+            lines += [f"• {_plain(names.get(r['owner'], r['owner']))}: {_plain(_client(r))}, \"{_plain(r['subject'] or 'no subject')}\", "
                       f"received {_when(cfg, r['received'])}" for r in batch]
             lines.append("Please reply to the client today.")
             try:
@@ -69,14 +76,14 @@ def remind(cfg, company, who, client, subject, received, post=requests.post):
 
 def report_data(cfg, store, now):
     """What the daily report says, ready to show in the email or on the web page."""
-    day = datetime.fromtimestamp(now, cfg.clock.tz)
+    day, names = datetime.fromtimestamp(now, cfg.clock.tz), store.people()
 
     def rows(sql):
         out = []
-        for r in store.query(f"SELECT * FROM missed WHERE {sql} AND dismissed IS NULL "
-                             "ORDER BY company, owner, received"):
+        for r in _clients(cfg, store.query(f"SELECT * FROM missed WHERE {sql} AND dismissed IS NULL "
+                                           "ORDER BY company, owner, received")):
             hours = _hours(cfg, r, now)
-            out.append({"id": r["id"], "company": r["company"], "who": r["owner"],
+            out.append({"id": r["id"], "company": r["company"], "who": names.get(r["owner"], r["owner"]),
                         "client": _client(r), "subject": r["subject"] or "(no subject)",
                         "received": _when(cfg, r["received"]),
                         "status": f"Answered late, after {hours} office hours" if r["answered"]

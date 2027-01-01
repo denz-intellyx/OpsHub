@@ -7,12 +7,13 @@
 <div><h1>{% if not s.boxes %}No mailbox has been read yet{% elif s.bad %}{{ good }} of {{ s.boxes | length }} staff mailboxes are being read{% else %}All {{ s.boxes | length }} staff mailboxes are being read{% endif %}</h1>
 <p class="muted">New staff in either Google Admin are added by themselves. If one mailbox cannot be read, it shows here in red and in the daily report.</p></div>
 {% for l in lists %}<p class="warning"><strong>{{ l.name }} could not be read,</strong> so new staff may be missing. Last good read: {{ when(l.last_ok) }}.</p>{% endfor %}
-{% if s.boxes %}<div class="scroll card" tabindex="0" role="region" aria-label="Mailboxes"><table><thead><tr><th scope="col">Mailbox</th><th scope="col">Company</th><th scope="col">Status</th><th scope="col">Last read</th></tr></thead><tbody>
-{% for r in s.boxes %}<tr><th scope="row">{{ person(r.name) }}{% if person(r.name) != r.name %}<br><small class="muted">{{ r.name }}</small>{% endif %}</th><td>{{ ui.company(r.company) }}</td>
+{% if s.boxes %}<div class="scroll card" tabindex="0" role="region" aria-label="Mailboxes"><table><thead><tr><th scope="col">Mailbox</th><th scope="col">Company</th><th scope="col">Who should reply</th><th scope="col">Status</th><th scope="col">Last read</th></tr></thead><tbody>
+{% for r in s.boxes %}<tr><th scope="row">{{ person(r.name) }}{% if person(r.name) != r.name %}<br><small class="muted">{{ r.name }}</small>{% endif %}</th><td>{{ ui.company(r.company) }}</td><td>{{ "You" if r.name == me.email else "One person" }}</td>
 <td>{% if r.error %}<strong class="late">Could not be read</strong><br><small class="muted">{{ r.error[:120] }}</small>{% elif not r.last_ok or r.last_ok < s.old %}<strong class="late">Not read lately</strong>{% else %}<strong class="good">Read</strong>{% endif %}</td><td>{{ when(r.last_ok) }}</td></tr>{% endfor %}
+{% for r in shared %}<tr><th scope="row">{{ r.owner }}</th><td>{{ ui.company(r.company) }}</td><td>Shared, one reply from anyone</td><td class="muted">Read through its members</td><td></td></tr>{% endfor %}
 </tbody></table></div>{% else %}<div class="card empty"><strong>The first read has not finished.</strong><p class="muted">It can take an hour or more.</p></div>{% endif %}
-{% if shared %}<section class="card pad"><h2>Shared addresses</h2><p>These need one reply from anyone. Seen in the last 60 days: {% for r in shared %}{{ r.owner }}{{ ", " if not loop.last }}{% endfor %}.</p></section>{% endif %}
 {% if excluded %}<section class="card pad"><h2>Not checked</h2><p>{% for a, c in excluded %}{{ a }} ({{ c }}){{ ", " if not loop.last }}{% endfor %}. These are set in config.toml.</p></section>{% endif %}
 <section class="card pad"><h2>What {{ app_name }} reads</h2><p>Only the sender, receiver, subject and time of each email. It cannot open the message or its attachments. It never sends, moves or deletes anything in a staff mailbox.</p></section>
+<section class="card pad"><h2>Left out on purpose</h2><p>Newsletters, no-reply senders, automatic replies, calendar invites and spam. Suppliers and partners are kept on their own list, so they do not hide your clients. You can leave out more senders in <a href="{{ url_for('settings_page') }}">Settings</a>.</p></section>
 
 {% endblock %}

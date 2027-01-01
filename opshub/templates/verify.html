@@ -1,9 +1,0 @@
-{% extends "auth.html" %}
-{% block title %}Confirm your email{% endblock %}
-{% block card %}
-<div><h1>Confirm your email</h1><p class="muted">Enter the password you chose when you registered.</p></div>
-{{ ui.error_box(error) }}
-<form method="post" class="stack">{{ ui.mark() }}
-{{ ui.field("password", "Password", "password", autocomplete="current-password") }}
-<button class="primary">Confirm my email</button></form>
-{% endblock %}

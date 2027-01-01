@@ -17,8 +17,9 @@ It lists the client emails that got no reply within 24 office hours (Mon to Fri,
 |---|---|
 | External person writes **To** a staff member | Needs a reply |
 | External person writes to a shared address such as sales@ | Needs one reply from anyone, listed under that address |
+| Supplier or partner, as set in Settings | Kept on its own list, with no Chat warning or daily report |
 | Staff member is only in Cc | Not counted |
-| Newsletters, no-reply senders, automatic emails, spam | Not counted |
+| Newsletters, no-reply senders, automatic emails, calendar invites, spam | Not counted |
 | A colleague replies to the client | Counts as answered |
 | Internal reply, forward to a supplier, or vacation auto-reply | Not an answer |
 | Reply after 24 office hours | Still missed, shown as answered late |
@@ -62,7 +63,8 @@ The key can read headers in every mailbox. Keep it on the VPS only.
 `docker-compose.yml` caps the reader at 256 MB and half a CPU core, and the web app at 192 MB and a quarter core.
 In a test with 40 mailboxes, a year of history and 1,000 new emails per mailbox, the reader peaked at 115 MB.
 A routine check then used about 0.2 seconds of CPU. The first read is slowed on purpose and can take an hour or more.
-In a test with 40,000 emails and 20 sign-ins at once, the web app peaked at 128 MB.
+In a test with 20,000 emails in a year, with four reports made at once, the web app peaked at 143 MB.
+One report can hold 20,000 emails. Above that, the app asks for fewer days.
 See the live use with `docker stats opshub-worker-1 opshub-web-1`.
 
 ### Daily use
@@ -75,13 +77,15 @@ docker compose logs --tail 50 worker
 
 ## Web app
 
-| Page | Who | What for |
-|---|---|---|
-| Today | Administrator | Missed, waiting, to check and closed emails. Remind in Chat, write to the client, close an email |
-| My emails, My KPI | Staff | Their own emails and score only. Reply in Gmail, or ask to remove an email |
-| Team KPI | Administrator | On-time score per person, with an Excel download |
-| Daily reports, Mailboxes | Administrator | Every report sent, and proof that every mailbox is read |
-| Users, Settings | Administrator | Approvals, 2FA resets, activity record, office hours, holidays, limit |
+One login only: the owner's. Staff never sign in. They still get the Google Chat warnings.
+
+| Page | What for |
+|---|---|
+| Dashboard | Who misses emails, totals, scores and trend, and every email with no reply yet. Clients, or suppliers and partners |
+| Emails | The emails of one person or of all. Remind in Chat, write to the client, close an email, move a sender to suppliers |
+| Reports | Choose dates, company, staff and status, then download Excel (full list) or PDF (summary). Past daily emails |
+| Mailboxes | Proof that every mailbox is read |
+| Settings | Office hours, limit, holidays, suppliers, senders to ignore, the sign-in and its activity record |
 
 On-time score = answered on time / (on time + late + still missed). Removed emails do not count.
 Values saved on the Settings page win over `config.toml`.
@@ -103,17 +107,16 @@ A late email stays late.
    ```
 
    If Caddy runs in Docker, set `WEB_BIND` to a Docker bridge address that only containers can reach, and use that address here.
-4. `docker compose up -d`. The administrator gets an email with a setup link that works for 1 hour.
+4. `docker compose up -d`. The address in `ADMIN_EMAIL` gets an email with a setup link that works for 1 hour.
    For a new link: `docker compose exec web python -m opshub admin-link`
 
-### Users and security
+### Sign-in and security
 
-- **New user:** registers with a company email, confirms it, then the administrator approves it on the Users page.
-  The first sign-in sets up an authenticator app and shows 10 recovery codes once.
-- **Lost phone:** use a recovery code, or the administrator presses **Reset 2FA**.
-- **Change the administrator:** change `ADMIN_EMAIL` and run `docker compose up -d`. The old one stays an administrator until suspended on the Users page.
+- There is no registration page. The first sign-in sets up an authenticator app and shows 10 recovery codes once.
+- **Lost phone:** use a recovery code. Without one: `docker compose exec web python -m opshub reset-2fa`
+- **Change the owner:** change `ADMIN_EMAIL` and run `docker compose up -d`. The old login is removed, and the new address gets a setup link.
 - **Change the session time:** `SESSION_TIMEOUT_MINUTES` (default 45). It counts from sign-in and is not extended.
-- 5 wrong tries pause sign-in for 15 minutes. Administrator changes need a 2FA code from the last 15 minutes.
+- 5 wrong tries pause sign-in for 15 minutes. The settings need a 2FA code from the last 15 minutes.
 - New passwords are checked against known leaks at haveibeenpwned.com. Only the first 5 characters of a hash are sent.
 - **Backup:** `docker compose exec web python -c "import sqlite3; sqlite3.connect('/data/opshub.db').execute(\"VACUUM INTO '/data/backup.db'\")"`,
   then `docker compose cp web:/data/backup.db .`. Keep `.env` in a safe place too, because 2FA needs `OPSHUB_SECRET`.

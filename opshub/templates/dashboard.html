@@ -1,0 +1,35 @@
+{% extends "app.html" %}
+{% block title %}Dashboard{% endblock %}
+{% block top %}{% if companies | length > 1 %}{{ ui.companies_filter("dashboard", companies, keep.co, keep) }}{% endif %}{{ ui.read_at(reading) }}{% endblock %}
+{% block main %}
+
+{% set word = "supplier" if keep.kind else "client" %}
+{% set to = dict(keep, month=month) %}
+{% set n = d.open | length %}
+<div class="head"><div><h1>{% if n %}{{ n }} {{ word }} email{{ " has" if n == 1 else "s have" }} no reply yet
+{% elif reading.stale %}Waiting for the mailbox reader
+{% else %}Every {{ word }} email got a reply in time{% if reading.bad %}, in the mailboxes we could read{% endif %}{% endif %}</h1>
+<p class="muted">{% set old = n - d.total.missed %}{% if month == this and old > 0 %}{{ old }} of them {{ "is" if old == 1 else "are" }} from before this month. {% endif %}{{ title }}: {{ d.total.total }} {{ word }} email{{ "" if d.total.total == 1 else "s" }} came in. Average reply: {{ "none yet" if d.total.average is none else "%s of office time" % hours(d.total.average) }}.</p></div>
+<div class="row">{{ ui.segment("Month", [("This month", url_for("dashboard", **dict(keep, month=none)), month == this), ("Last month", url_for("dashboard", **dict(keep, month=last)), month == last)]) }}{{ ui.kinds("dashboard", keep) }}</div></div>
+{{ ui.trouble(reading) }}
+<section class="totals card" aria-label="Totals, {{ title }}">{% for s, label, help in [("missed", "No reply", "Past " ~ (limit | hours_text)), ("wait", "Still waiting", "Still inside the limit"), ("late", "Answered late", "Replied after the limit"), ("ontime", "Answered on time", "Replied inside the limit")] %}
+<a href="{{ url_for('emails', tab=s, **to) }}"><span class="state">{{ ui.dot(s) }}{{ label }}</span><strong>{{ d.total[s] }}</strong><span class="muted">{{ help }}</span></a>{% endfor %}</section>
+<div class="two">
+<section class="card main"><div class="cap"><h2>Who misses emails</h2><p class="muted small">{{ title }}. Press a name to see the emails.</p></div>
+{% if d.people %}<div class="scroll" tabindex="0" role="region" aria-label="Who misses emails"><table class="people"><thead><tr><th scope="col">Staff</th><th scope="col">No reply</th><th scope="col">Late</th><th scope="col" class="desk">On time</th><th scope="col" class="desk">Average reply</th><th scope="col">Score</th></tr></thead><tbody>
+{% for p in d.people %}<tr><th scope="row"><a href="{{ url_for('emails', tab='missed' if p.missed else 'late' if p.late else 'wait' if p.wait else 'ontime', **dict(to, staff=p.owner)) }}">{{ person(p.owner) }}<small>{{ p.company }}</small></a></th><td class="{{ 'late' if p.missed }}"><b>{{ p.missed }}</b></td><td class="{{ 'soon' if p.late }}"><b>{{ p.late }}</b></td><td class="desk">{{ p.ontime }}</td><td class="desk">{{ ui.average(p.average) }}</td>
+<td>{% if p.score is none %}<span class="muted">None yet</span>{% else %}<strong>{{ p.score }}%</strong>{% if p.trend is not none %}<small>{{ "Same as before" if not p.trend else "%s %d point%s" % ("Up" if p.trend > 0 else "Down", p.trend | abs, "" if p.trend | abs == 1 else "s") }}</small>{% endif %}{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>{% else %}<div class="empty"><strong>No mailboxes yet.</strong><p class="muted">Names show here after the first read.</p></div>{% endif %}</section>
+<section class="card pad weeks"><h2>Missed emails by week</h2><p class="muted small">Last 6 weeks, by the week the {{ word }} wrote.</p>
+<p class="legend">{{ ui.dot("missed") }}No reply {{ ui.dot("late") }}Answered late</p>
+<ol>{% for w in d.weeks %}{% set a = (w.missed * scale) | round(1) %}{% set b = (w.late * scale) | round(1) %}{% set gap = 2 if a and b else 0 %}
+<li><strong aria-hidden="true">{{ w.missed + w.late }}</strong><svg width="24" height="{{ a + b + gap }}" viewBox="0 0 24 {{ a + b + gap }}" aria-hidden="true"><title>Week of {{ when(w.start, true, true) }}: {{ w.missed }} no reply, {{ w.late }} answered late</title>
+{% if a %}<path class="s-missed" d="M0 {{ a }}V4a4 4 0 0 1 4-4h16a4 4 0 0 1 4 4V{{ a }}z"/>{% endif %}{% if b and a %}<rect class="s-late" y="{{ a + gap }}" width="24" height="{{ b }}"/>{% elif b %}<path class="s-late" d="M0 {{ b }}V4a4 4 0 0 1 4-4h16a4 4 0 0 1 4 4V{{ b }}z"/>{% endif %}</svg>
+<span>{{ when(w.start, true, true) }}</span><span class="sr">{{ w.missed }} no reply, {{ w.late }} answered late</span></li>{% endfor %}</ol></section>
+</div>
+<section class="card"><div class="cap between"><h2>{{ "Supplier and partner" if keep.kind else "Client" }} emails with no reply yet</h2><a class="button" href="{{ url_for('reports', **{'month': month, 'co': keep.co, 'kind': keep.kind}) }}">Extract a report</a></div>
+{% for i in d.open[:20] %}<a class="open" href="{{ url_for('emails', item=i.key, co=keep.co, kind=keep.kind) }}"><span class="grow"><strong>{{ i.client_name or i.client }}</strong><span class="cut">{{ i.subject or "(no subject)" }}</span></span><span class="who2">{{ person(i.owner) }}<small>{{ when(i.received) }}</small></span><strong class="late">{{ hours(i.over) }} over</strong></a>
+{% else %}<div class="empty"><strong>{{ "Nothing to show yet." if reading.stale else "Every email here got a reply. Great work, team!" }}</strong></div>{% endfor %}
+{% if n > 20 %}<p class="empty"><a href="{{ url_for('emails', co=keep.co, kind=keep.kind) }}">See all {{ n }}</a></p>{% endif %}</section>
+
+{% endblock %}

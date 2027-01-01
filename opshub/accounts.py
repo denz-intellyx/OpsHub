@@ -1,4 +1,4 @@
-"""People, passwords, 2FA, sessions and the activity record."""
+"""The one login: password, 2FA, sessions and the activity record."""
 import base64
 import hashlib
 import hmac
@@ -15,8 +15,7 @@ from cryptography.fernet import Fernet
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS user (
   id INTEGER PRIMARY KEY, full_name TEXT, email TEXT UNIQUE COLLATE NOCASE,
-  username TEXT UNIQUE COLLATE NOCASE, password_hash TEXT, status TEXT, role TEXT DEFAULT 'user',
-  email_verified_at REAL, approved_by TEXT, approved_at REAL, totp_secret_enc BLOB,
+  username TEXT UNIQUE COLLATE NOCASE, password_hash TEXT, status TEXT, totp_secret_enc BLOB,
   totp_enabled_at REAL, totp_last_step INTEGER DEFAULT 0, failed_attempts INTEGER DEFAULT 0,
   locked_until REAL DEFAULT 0, created_at REAL);
 CREATE TABLE IF NOT EXISTS recovery_code (user_id INTEGER, code_hash TEXT, used_at REAL);
@@ -32,8 +31,8 @@ CREATE INDEX IF NOT EXISTS attempt_who ON attempt (kind, who, ts);
 """
 MAX_FAILED, LOCK_SECONDS = 5, 15 * 60
 STAGE_SECONDS = 10 * 60          # time to finish the 2FA step after the password
-FRESH_SECONDS = 15 * 60          # administrator changes need a code this recent
-TOKEN_SECONDS = {"verify": 24 * 3600, "reset": 30 * 60, "setup": 3600}
+FRESH_SECONDS = 15 * 60          # the settings need a code this recent
+TOKEN_SECONDS = {"reset": 30 * 60, "setup": 3600}
 MIN_PASSWORD, MAX_PASSWORD = 12, 128
 WEAK = re.compile(r"password|qwerty|letmein|welcome|admin123|iloveyou|123456|abcdef")
 
@@ -164,7 +163,7 @@ class Accounts:
         """(session, user) or (None, None). The user's status is checked every time."""
         s = self.one("SELECT * FROM session WHERE id_hash=? AND expires_at>?", (self.mac(value), now))
         user = self.user(s["user_id"]) if s else None
-        wanted = {"full": "active", "code": "active", "enroll": "approved_needs_2fa"}
+        wanted = {"full": "active", "code": "active", "enroll": "needs_2fa"}
         if not user or user["status"] != wanted[s["stage"]]:
             return None, None
         return s, user
@@ -218,30 +217,25 @@ class Accounts:
 
     def reset_2fa(self, user_id):
         self.store.run("UPDATE user SET totp_secret_enc=NULL, totp_enabled_at=NULL, "
-                       "status=CASE status WHEN 'active' THEN 'approved_needs_2fa' ELSE status END "
-                       "WHERE id=?", (user_id,))
+                       "status='needs_2fa' "
+                       "WHERE id=? AND status='active'", (user_id,))
         self.store.run("DELETE FROM recovery_code WHERE user_id=?", (user_id,))
         self.end_all(user_id)
 
-    # The first administrator
+    # The owner, the only account there is
 
-    def ensure_admin(self, email, now):
-        """Creates the administrator without a password. Returns the user when setup is not done."""
+    def ensure_owner(self, email, now):
+        """Keeps exactly one account. Returns it while it still needs its first password."""
         email = email.lower()
-        u = self.one("SELECT * FROM user WHERE email=?", (email,))
-        if u and u["password_hash"] and u["email_verified_at"]:
-            if u["role"] != "admin":
-                self.store.run("UPDATE user SET role='admin' WHERE id=?", (u["id"],))
-                self.audit(now, "system", "made administrator", email)
-            return None
-        if u and u["role"] != "admin":  # someone registered it but never proved it is theirs
+        for u in self.store.query("SELECT * FROM user WHERE email<>?", (email,)):
+            for table in ("session", "token", "recovery_code"):
+                self.store.run(f"DELETE FROM {table} WHERE user_id=?", (u["id"],))
             self.store.run("DELETE FROM user WHERE id=?", (u["id"],))
-            u = None
-        if not u:
-            self.store.run("INSERT INTO user (full_name, email, username, status, role, created_at) "
-                           "VALUES ('Administrator',?,?,'pending_email','admin',?)", (email, email, now))
-            u = self.one("SELECT * FROM user WHERE email=?", (email,))
-        return u
+            self.audit(now, "system", "removed the login of", u["email"])
+        self.store.run("INSERT OR IGNORE INTO user (full_name, email, username, status, created_at) "
+                       "VALUES ('Owner',?,?,'new',?)", (email, email, now))
+        u = self.one("SELECT * FROM user")
+        return None if u["password_hash"] else u
 
 
 def in_breach_list(password):
@@ -252,6 +246,6 @@ def in_breach_list(password):
                          headers={"Add-Padding": "true"}, timeout=3)
         r.raise_for_status()
     except requests.RequestException:
-        return False  # the check is an extra: sign-up still works when it is down
+        return False  # the check is an extra: a new password still works when it is down
     return any(line.startswith(digest[5:] + ":") and not line.strip().endswith(":0")
                for line in r.text.splitlines())

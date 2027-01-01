@@ -12,8 +12,13 @@
 <section class="card pad stack"><h2>Warnings and daily report</h2>
 <div class="fields">{{ ui.field("report_time", "Report time", "time", f.report_time) }}<div class="field"><label for="report_to">Send the report to</label><textarea id="report_to" name="report_to" rows="2" required>{{ f.report_to }}</textarea></div></div>
 <p>{% for name, on in chats %}Google Chat warnings for {{ name }}: <strong class="{{ 'good' if on else 'late' }}">{{ "on" if on else "off, no link set" }}</strong>{{ ". " }}{% endfor %}</p></section>
+<section class="card pad stack"><h2>Suppliers and partners</h2>
+<div class="field"><label for="suppliers">Emails or domains that are not clients</label><textarea id="suppliers" name="suppliers" rows="4" aria-describedby="suppliers-help">{{ f.suppliers }}</textarea><p class="help" id="suppliers-help">They get their own list, and no Google Chat warning or daily report. One on each line, like supplier.com. You can also press "Move to suppliers" on an email.</p></div></section>
 <section class="card pad stack"><h2>Senders to ignore</h2>
-<div class="field"><label for="ignore_senders">Emails or domains that are not clients</label><textarea id="ignore_senders" name="ignore_senders" rows="4" aria-describedby="ignore-help">{{ f.ignore_senders }}</textarea><p class="help" id="ignore-help">For example suppliers. One on each line, like supplier.com.</p></div></section>
+<div class="field"><label for="ignore_senders">Emails or domains to leave out</label><textarea id="ignore_senders" name="ignore_senders" rows="4" aria-describedby="ignore-help">{{ f.ignore_senders }}</textarea><p class="help" id="ignore-help">For example job sites and system alerts. One on each line, like jobs.com. It applies to new emails.</p></div></section>
 <div><button class="primary">Save changes</button></div></form>
+<section class="card pad stack"><h2>Your sign-in</h2><p>{{ app_name }} has one login: yours. There is no registration page, so nobody else can ask for an account.</p>
+<div class="row"><a class="button" href="{{ url_for('account') }}">Change password</a><a class="button" href="{{ url_for('account') }}#codes">New recovery codes</a><form method="post" action="{{ url_for('sign_out_everywhere') }}">{{ ui.mark() }}<button>Sign out everywhere</button></form></div>
+<div><h3>Activity record</h3><ol class="log">{% for a in log %}<li><time>{{ when(a.ts) }}</time><span class="wrap">{{ a.action[:1] | upper }}{{ a.action[1:] }}{% if a.target %}: {{ a.target }}{% endif %}</span></li>{% endfor %}</ol></div></section>
 
 {% endblock %}

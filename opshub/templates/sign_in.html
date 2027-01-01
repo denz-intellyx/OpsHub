@@ -7,5 +7,5 @@
 {{ ui.field("username", "Username or email", value=username, autocomplete="username") }}
 {{ ui.field("password", "Password", "password", autocomplete="current-password") }}
 <button class="primary">Sign in</button></form>
-<div class="links"><a href="{{ url_for('register') }}">Create an account</a><a href="{{ url_for('forgot') }}">Forgot password?</a></div>
+<div class="links"><a href="{{ url_for('forgot') }}">Forgot password?</a></div>
 {% endblock %}

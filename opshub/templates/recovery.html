@@ -5,5 +5,5 @@
 <ol class="codes" id="codes">{% for c in codes %}<li>{{ c }}</li>{% endfor %}</ol>
 <div class="row"><button type="button" data-copy="codes">Copy</button><button type="button" data-download="codes">Download</button></div>
 <p role="status" id="copied" class="muted"></p>
-<a class="button primary" href="{{ url_for('today') }}">I saved them. Open {{ app_name }}</a>
+<a class="button primary" href="{{ url_for('dashboard') }}">I saved them. Open {{ app_name }}</a>
 {% endblock %}

@@ -1,9 +1,9 @@
 {% extends "auth.html" %}
 {% block title %}Confirm it is you{% endblock %}
 {% block card %}
-<div><h1>Confirm it is you</h1><p class="muted">For your security, administrator changes need a new code every 15 minutes.</p></div>
+<div><h1>Confirm it is you</h1><p class="muted">For your security, the settings need a new code every 15 minutes.</p></div>
 {{ ui.error_box(error) }}
 <form method="post" class="stack">{{ ui.mark() }}
-<input type="hidden" name="next" value="{{ next }}">{{ ui.code() }}<button class="primary">Continue</button>
-<a class="button" href="{{ url_for('today') }}">Cancel</a></form>
+{{ ui.code() }}<button class="primary">Continue</button>
+<a class="button" href="{{ url_for('dashboard') }}">Cancel</a></form>
 {% endblock %}

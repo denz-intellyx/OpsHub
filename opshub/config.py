@@ -38,6 +38,7 @@ class Config:
     smtp_port: int
     smtp_password: str
     ignore_senders: frozenset
+    suppliers: frozenset
     client_domains: frozenset
     key_file: str
     db_path: str
@@ -91,6 +92,7 @@ def load(path=None, env=None) -> Config:
             smtp_port=int(report.get("smtp_port", 465)),
             smtp_password=env.get("OPSHUB_SMTP_PASSWORD", ""),
             ignore_senders=_lower(email.get("ignore_senders", [])),
+            suppliers=_lower(email.get("suppliers", [])),
             client_domains=_lower(email.get("client_domains", [])),
             key_file=env.get("OPSHUB_GOOGLE_KEY", "secrets/google-key.json"),
             db_path=env.get("OPSHUB_DB", "data/opshub.db"),
@@ -139,6 +141,7 @@ def with_settings(config, saved) -> Config:
             report_to=tuple(saved.get("report_to", config.report_to)),
             ignore_senders=_lower(saved["ignore_senders"])
             if "ignore_senders" in saved else config.ignore_senders,
+            suppliers=_lower(saved["suppliers"]) if "suppliers" in saved else config.suppliers,
         ))
     except (ValueError, TypeError) as e:
         raise ConfigError(f"saved settings: {e}") from e
