@@ -1,0 +1,11 @@
+{% extends "auth.html" %}
+{% block title %}{{ 'Set up your account' if setup else 'Choose a new password' }}{% endblock %}
+{% block card %}
+<div><h1>{{ 'Set up your account' if setup else 'Choose a new password' }}</h1><p class="muted">{{ 'This is the only login. Next, you set up two-factor authentication.' if setup else 'This signs you out on all devices.' }}</p></div>
+{{ ui.error_box(error) }}
+<form method="post" class="stack">{{ ui.mark() }}
+{% if setup %}{{ ui.field("username", "Username", value=username, autocomplete="username") }}{% endif %}
+{% call ui.field("password", "New password", "password", help="At least 12 characters. A short sentence works well.", autocomplete="new-password") %} minlength="12" maxlength="128" data-strength{% endcall %}
+{{ ui.field("confirm", "Confirm password", "password", autocomplete="new-password") }}
+<button class="primary">Save password</button></form>
+{% endblock %}

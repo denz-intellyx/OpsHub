@@ -52,6 +52,7 @@ def scan(cfg, store, google, now):
         name = f"{company.name} staff list"
         try:
             users = google.users(company)
+            store.save_people({a: google.names.get(a) for me in users for a in me})
             store.set_status(name, company.name, now)
         except GoogleError as e:
             log.error("%s: %s", name, e)
@@ -94,9 +95,9 @@ def conversations(store):
     if not pending:
         return []
     by_thread, by_ref = defaultdict(list), defaultdict(list)
-    for r in store.query("SELECT mailbox, thread_id, ts, parties, refs FROM message "
+    for r in store.query("SELECT mailbox, thread_id, ts, owner, parties, refs FROM message "
                          "WHERE kind='out' AND ts>?", (pending[0]["ts"],)):
-        reply = (r["ts"], json.loads(r["parties"]))
+        reply = (r["ts"], r["owner"], json.loads(r["parties"]))
         by_thread[r["mailbox"], r["thread_id"]].append(reply)
         for ref in json.loads(r["refs"]):
             by_ref[ref].append(reply)
@@ -108,15 +109,15 @@ def conversations(store):
         e["copies"].append((m["mailbox"], m["gmail_id"], m["ts"]))
         people = json.loads(m["parties"])
         e["answers"] += [
-            ts for ts, sent_to in by_thread[m["mailbox"], m["thread_id"]] + by_ref[m["rfc_id"]]
+            (ts, who) for ts, who, sent_to in by_thread[m["mailbox"], m["thread_id"]] + by_ref[m["rfc_id"]]
             if ts > m["ts"] and any(same_client(p, s) for p in people for s in sent_to)]
 
     waits = {}
     for (owner, rfc_id), e in emails.items():
         refs = json.loads(e["row"]["refs"])
-        answered = min(e["answers"], default=None)
+        answered, by = min(e["answers"], default=(None, None))
         wait = waits.setdefault((owner, refs[0] if refs else rfc_id, answered),
-                                {"first": e["row"], "answered": answered, "copies": []})
+                                {"first": e["row"], "answered": answered, "by": by, "copies": []})
         wait["copies"] += e["copies"]
     return list(waits.values())
 
@@ -132,18 +133,25 @@ def evaluate(cfg, store, google, now, failed=frozenset()):
         late = cfg.clock.elapsed(m["ts"], w["answered"] or now) >= cfg.limit_seconds
         if old:
             if not late and not old["reported"]:
-                store.run("DELETE FROM missed WHERE id=?", (old["id"],))
+                store.run("DELETE FROM missed WHERE id=? AND dismissed IS NULL", (old["id"],))
+                old = None
             elif old["answered"] != w["answered"]:
-                store.run("UPDATE missed SET answered=? WHERE id=?", (w["answered"], old["id"]))
+                store.run("UPDATE missed SET answered=?, answered_by=? WHERE id=?",
+                          (w["answered"], w["by"], old["id"]))
         elif late:
             if w["answered"] is None and _is_spam(google, m):
                 store.run("UPDATE message SET kind='skip', client='', client_name='', subject='' "
                           "WHERE rfc_id=? AND owner=?", (m["rfc_id"], m["owner"]))
                 continue
-            store.run("""INSERT INTO missed (owner, rfc_id, company, mailbox, gmail_id, client,
-                         client_name, subject, received, answered) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            store.run("""INSERT OR IGNORE INTO missed (owner, rfc_id, company, mailbox, gmail_id, client,
+                         client_name, subject, received, answered, answered_by)
+                         VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
                       (m["owner"], m["rfc_id"], m["company"], m["mailbox"], m["gmail_id"],
-                       m["client"], m["client_name"], m["subject"], m["ts"], w["answered"]))
+                       m["client"], m["client_name"], m["subject"], m["ts"], w["answered"], w["by"]))
+        if w["answered"] and not late and not old:
+            store.run("INSERT OR IGNORE INTO ontime VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                      (m["owner"], m["rfc_id"], m["company"], m["mailbox"], m["gmail_id"],
+                       m["client"], m["client_name"], m["subject"], m["ts"], w["answered"], w["by"]))
         # An unread mailbox could still hold an earlier reply, so wait for a full scan.
         if w["answered"] and not failed:
             store.settle([c[:2] for c in w["copies"]])
@@ -160,6 +168,24 @@ def dismiss(store, item_id, now):
             store.settle([c[:2] for c in w["copies"] if c[2] <= shown])
     store.run("UPDATE missed SET dismissed=? WHERE id=?", (now, item_id))
     return True
+
+
+def close(store, item, now, shown, answered, late):
+    """Close one email by hand, before or after the limit.
+
+    answered: someone replied from an address Ops Hub cannot see. Otherwise no reply was needed.
+    shown: newer client emails than this were not on the screen, so they still count.
+    """
+    for w in conversations(store):
+        if (w["first"]["owner"], w["first"]["rfc_id"]) == (item["owner"], item["rfc_id"]):
+            store.settle([c[:2] for c in w["copies"] if c[2] <= shown])
+    table = "ontime" if answered and not late else "missed"
+    names = "owner, rfc_id, company, mailbox, gmail_id, client, client_name, subject, received"
+    store.run(f"INSERT OR IGNORE INTO {table} ({names}) VALUES (?,?,?,?,?,?,?,?,?)",
+              [item[n.strip()] for n in names.split(",")])
+    column = "answered" if answered else "dismissed"
+    store.run(f"UPDATE {table} SET {column}=? WHERE owner=? AND rfc_id=?",
+              (now, item["owner"], item["rfc_id"]))
 
 
 def _is_spam(google, m):

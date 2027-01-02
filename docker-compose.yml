@@ -1,23 +1,42 @@
 name: opshub
+# Hard limits, so Ops Hub can never slow down the other apps on the VPS.
+x-safe: &safe
+  image: opshub:latest
+  restart: unless-stopped
+  env_file: .env
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    options: { max-size: "10m", max-file: "3" }
 services:
   worker:
+    <<: *safe
     build: .
-    image: opshub:latest
-    restart: unless-stopped
-    # Hard limits, so Ops Hub can never slow down the other apps on the VPS.
     mem_limit: 256m
     memswap_limit: 256m
     cpus: 0.5
     pids_limit: 64
-    env_file: .env
-    read_only: true
-    cap_drop: [ALL]
-    security_opt: ["no-new-privileges:true"]
     volumes:
       - ./config.toml:/config/config.toml:ro
       - ./secrets/google-key.json:/config/google-key.json:ro
       - data:/data
-    logging:
-      options: { max-size: "10m", max-file: "3" }
+  web:
+    <<: *safe
+    command: ["web"]
+    mem_limit: 192m
+    memswap_limit: 192m
+    cpus: 0.25
+    pids_limit: 64
+    # Only the VPS itself can reach this port. The front web server adds HTTPS.
+    ports: ["${WEB_BIND:-127.0.0.1}:${WEB_PORT:-3400}:8080"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8080/health', timeout=5)"]
+      interval: 1m
+      timeout: 10s
+    volumes: # no Google key here: the web app never needs it
+      - ./config.toml:/config/config.toml:ro
+      - ./brand:/app/brand:ro
+      - data:/data
 volumes:
   data:

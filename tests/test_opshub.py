@@ -29,6 +29,7 @@ def mail(sender, to, mid="m1", refs="", **extra):
 class FakeGoogle:
     def __init__(self):
         self.staff = {"Ours": [[ANA, "a@ours.com"], [BEN]], "Sister": []}
+        self.names = {ANA: "Ana Reyes", "a@ours.com": "Ana Reyes"}
         self.mail, self.broken, self.spam, self.reads = {}, set(), set(), 0
 
     def put(self, user, gid, ts, headers, thread="t1", labels=("INBOX",)):
@@ -107,6 +108,8 @@ def kind(headers, labels=("INBOX",), **kw):
     (mail("joe@client.com", ANA, Precedence="bulk"), (), "skip"),
     (mail("joe@client.com", ANA), ("CATEGORY_PROMOTIONS",), "skip"),
     (mail("not an address", ANA), (), "skip"),
+    (mail("joe@client.com", ANA, Sender="Google Calendar <calendar-notification@google.com>"), (), "skip"),
+    (mail("joe@client.com", ANA, Content_Class="urn:content-classes:calendarmessage"), (), "skip"),
 ])
 def test_kind(headers, labels, expected):
     assert kind(headers, labels).kind == expected
@@ -233,7 +236,7 @@ def test_unreadable_mailbox_is_reported_not_judged(cfg, store, broken):
     go(cfg, store, g, at(4, 10))
     g.broken.add(broken)
     assert go(cfg, store, g, at(15)) == []
-    text = notify.build_report(cfg, store, at(15))[0].get_body(("plain",)).get_content()
+    text = notify.build_report(cfg, notify.report_data(cfg, store, at(15))).get_body(("plain",)).get_content()
     assert "not complete" in text and "HTTP 40" in text
 
 
@@ -289,7 +292,7 @@ def test_chat_warning_is_sent_once_and_retried_on_failure(cfg, store):
     assert notify.warn(cfg, store, at(7), post(True)) == []
     assert notify.warn(cfg, store, at(7), post(True)) == []
     assert len(sent) == 2 and sent[1][0] == "https://chat/a"
-    assert ANA in sent[1][1]["text"] and "<" not in sent[1][1]["text"]
+    assert "Ana Reyes" in sent[1][1]["text"] and "<" not in sent[1][1]["text"]
 
 
 class Smtp:
@@ -322,16 +325,16 @@ def test_report(cfg, store):
     notify.send_report(cfg, store, at(7, 18), smtp)
     assert not notify.report_due(cfg, store, at(7, 18, 15))
     [m] = smtp.sent
-    assert m["Subject"] == "Missed emails today - January 7, 2027"
+    assert m["Subject"] == "What was missed today, January 7, 2027"
     assert m["To"] == "owner@example.com"
     text = m.get_body(("plain",)).get_content()
-    assert "1 new, 0 still" in text and ANA in text and "joe@client.com" in text
+    assert "1 new, 0 still" in text and "Ana Reyes" in text and "joe@client.com" in text
     assert "&lt;b&gt;Price" in m.get_body(("html",)).get_content()
     # next day it moves to the second list
-    text = notify.build_report(cfg, store, at(8, 18))[0].get_body(("plain",)).get_content()
+    text = notify.build_report(cfg, notify.report_data(cfg, store, at(8, 18))).get_body(("plain",)).get_content()
     assert "0 new, 1 still" in text
     store.run("UPDATE missed SET dismissed=1")
-    assert "0 new, 0 still" in notify.build_report(cfg, store, at(8, 18))[0].get_body(("plain",)).get_content()
+    assert "0 new, 0 still" in notify.build_report(cfg, notify.report_data(cfg, store, at(8, 18))).get_body(("plain",)).get_content()
 
 
 def test_no_report_on_weekend_or_holiday(cfg, store):
@@ -343,7 +346,7 @@ def test_no_report_on_weekend_or_holiday(cfg, store):
 
 def google(responses):
     g = Google.__new__(Google)
-    g.gap, g.sleep = 0, lambda s: None
+    g.gap, g.sleep, g.names = 0, lambda s: None, {}
     calls = []
 
     def get(url, params, timeout):
@@ -368,10 +371,12 @@ def test_google_retries_rate_limits_but_not_refusals():
 
 def test_google_lists_active_staff_across_pages():
     g, calls = google([
-        (200, {"users": [{"primaryEmail": "Ana@ours.com", "aliases": ["a@ours.com"]},
+        (200, {"users": [{"primaryEmail": "Ana@ours.com", "aliases": ["a@ours.com"],
+                          "name": {"fullName": "Ana Reyes"}},
                          {"primaryEmail": "x@ours.com", "suspended": True}], "nextPageToken": "p"}),
         (200, {"users": [{"primaryEmail": BEN}]})])
     assert g.users(SimpleNamespace(admin="x")) == [[ANA, "a@ours.com"], [BEN]]
+    assert g.names == {ANA: "Ana Reyes", "a@ours.com": "Ana Reyes", BEN: ""}
     assert calls[1][1]["pageToken"] == "p"
 
 

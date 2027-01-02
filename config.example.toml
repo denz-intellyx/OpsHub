@@ -19,7 +19,8 @@ holidays = [
 [email]
 scan_minutes = 15
 lookback_days = 7         # how far back the first scan reads
-ignore_senders = []       # addresses or domains that are not clients, e.g. suppliers
+ignore_senders = []       # addresses or domains to leave out, e.g. job sites
+suppliers = []            # addresses or domains of suppliers and partners. They get their own list
 client_domains = []       # leave empty to count every external person
 
 [report]

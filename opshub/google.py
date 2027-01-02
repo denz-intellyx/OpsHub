@@ -29,6 +29,7 @@ class Google:
         except (OSError, ValueError) as e:
             raise GoogleError(f"cannot use the Google key file: {e}") from e
         self.gap, self.sleep = gap, sleep
+        self.names = {}  # address: full name, filled by users()
 
     def session(self, user, scope):
         return AuthorizedSession(self.base.with_scopes([scope]).with_subject(user))
@@ -62,7 +63,7 @@ class Google:
         session = self.session(company.admin, DIRECTORY_SCOPE)
         params = {
             "customer": "my_customer", "maxResults": 500,
-            "fields": "nextPageToken,users(primaryEmail,aliases,suspended,archived,isMailboxSetup)",
+            "fields": "nextPageToken,users(primaryEmail,name(fullName),aliases,suspended,archived,isMailboxSetup)",
         }
         found = []
         while True:
@@ -70,7 +71,9 @@ class Google:
             for u in page.get("users", []):
                 if u.get("suspended") or u.get("archived") or not u.get("isMailboxSetup", True):
                     continue
-                found.append([a.lower() for a in [u["primaryEmail"], *u.get("aliases", [])]])
+                me = [a.lower() for a in [u["primaryEmail"], *u.get("aliases", [])]]
+                found.append(me)
+                self.names.update(dict.fromkeys(me, u.get("name", {}).get("fullName", "")))
             if not page.get("nextPageToken"):
                 return found
             params["pageToken"] = page["nextPageToken"]

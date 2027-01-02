@@ -1,0 +1,55 @@
+{# Icons from Lucide (ISC licence) #}
+{% macro icon(name) %}
+<svg class="icon" aria-hidden="true" viewBox="0 0 24 24" width="20" height="20">
+{% if name == "dashboard" %}<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>
+{% elif name == "emails" %}<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>
+{% elif name == "reports" %}<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M16 13H8"/><path d="M16 17H8"/>
+{% elif name == "mailboxes" %}<rect width="20" height="16" x="2" y="4" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/>
+{% elif name == "user" %}<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>
+{% elif name == "settings" %}<path d="M4 21v-7"/><path d="M4 10V3"/><path d="M12 21v-9"/><path d="M12 8V3"/><path d="M20 21v-5"/><path d="M20 12V3"/><path d="M2 14h4"/><path d="M10 8h4"/><path d="M18 16h4"/>
+{% elif name == "more" %}<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>
+{% endif %}
+</svg>
+{% endmacro %}
+
+{% macro mark() %}<input type="hidden" name="form_mark" value="{{ form_mark }}">{% endmacro %}
+
+{% macro field(id, label, type="text", value="", help="", autocomplete="off", required=true) %}
+<div class="field"><label for="{{ id }}">{{ label }}</label>
+<div class="input"><input id="{{ id }}" name="{{ id }}" type="{{ type }}" value="{{ value }}" autocomplete="{{ autocomplete }}"
+{%- if help %} aria-describedby="{{ id }}-help"{% endif %}{% if required %} required{% endif %}{{ caller() if caller }}>
+{%- if type == "password" %}<button type="button" class="show" data-show="{{ id }}" hidden>Show</button>{% endif %}</div>
+{% if help %}<p class="help" id="{{ id }}-help">{{ help }}</p>{% endif %}</div>
+{% endmacro %}
+
+{% macro code() %}{% call field("code", "6-digit code", autocomplete="one-time-code") %} inputmode="numeric" maxlength="7" data-code autofocus{% endcall %}{% endmacro %}
+
+{% macro error_box(text) %}{% if text %}<p class="error" role="alert">{{ text }}</p>{% endif %}{% endmacro %}
+
+{% macro company(name) %}<span class="pill co{{ company_no.get(name, 0) % 2 }}">{{ name }}</span>{% endmacro %}
+
+{% macro clock_bar(i, limit) %}
+<svg class="bar {{ 'bad' if i.over >= 0 else 'ok' }}" viewBox="0 0 360 12" preserveAspectRatio="none" aria-hidden="true">
+<rect class="track" y="2" width="360" height="8" rx="4"/><rect class="fill" y="2" width="{{ [i.seconds / limit * 240, 360] | min | round(1) }}" height="8" rx="4"/><rect class="limit" x="239" width="2" height="12"/></svg>
+{% endmacro %}
+
+{% macro dot(state) %}<svg class="dot s-{{ state }}" viewBox="0 0 10 10" width="10" height="10" aria-hidden="true"><rect width="10" height="10" rx="3"/></svg>{% endmacro %}
+
+{# One choice out of a few, as links. items: (label, address, chosen) #}
+{% macro segment(label, items) %}<nav class="seg" aria-label="{{ label }}">{% for text, href, on in items %}<a href="{{ href }}"{% if on %} aria-current="true"{% endif %}>{{ text }}</a>{% endfor %}</nav>{% endmacro %}
+
+{% macro kinds(endpoint, keep) %}{{ segment("Clients or suppliers", [("Clients", url_for(endpoint, **dict(keep, kind=none)), not keep.kind), ("Suppliers and partners", url_for(endpoint, **dict(keep, kind="supplier")), keep.kind)]) }}{% endmacro %}
+
+{% macro read_at(reading) %}<span class="read-at muted small">{% if reading.last %}Mailboxes read: {{ when(reading.last) }}.{% if not reading.stale %} Next read: {{ when(reading.next) }}.{% endif %}{% else %}Mailboxes not read yet.{% endif %}</span>{% endmacro %}
+
+{% macro trouble(reading) %}
+{% if reading.stale %}<p class="warning" role="status"><strong>This list may be old.</strong> Mailboxes were last read: {{ when(reading.last) }}.</p>
+{% elif reading.bad %}<p class="warning" role="status"><strong>{{ reading.bad | length }} {{ "mailbox or staff list" if reading.bad | length == 1 else "mailboxes or staff lists" }} could not be read,</strong> so this list is not complete. <a href="{{ url_for('mailboxes') }}">See which</a></p>{% endif %}{% endmacro %}
+
+{% macro average(seconds) %}{{ "None yet" if seconds is none else hours(seconds) }}{% endmacro %}
+
+{% macro companies_filter(endpoint, names, co, keep) %}
+<nav class="seg" aria-label="Company">
+<a href="{{ url_for(endpoint, **dict(keep, co=none)) }}"{% if not co %} aria-current="true"{% endif %}>{{ "Both" if names | length == 2 else "All" }}</a>
+{% for n in names %}<a href="{{ url_for(endpoint, **dict(keep, co=n)) }}"{% if co == n %} aria-current="true"{% endif %}>{{ n }}</a>{% endfor %}
+</nav>{% endmacro %}

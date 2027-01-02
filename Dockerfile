@@ -5,7 +5,9 @@ RUN pip install --no-cache-dir -r requirements.txt \
  && useradd --uid 10001 --no-create-home opshub \
  && mkdir /data && chown opshub /data
 COPY opshub opshub
-ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
+# The MALLOC settings give memory back after each password check.
+ENV MALLOC_ARENA_MAX=2 MALLOC_MMAP_THRESHOLD_=1048576 \
+    PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 \
     OPSHUB_CONFIG=/config/config.toml OPSHUB_GOOGLE_KEY=/config/google-key.json OPSHUB_DB=/data/opshub.db
 USER opshub
 HEALTHCHECK --interval=5m --timeout=10s --start-period=3h CMD test "$(cat /data/heartbeat)" -gt "$(date +%s)"
