@@ -1,0 +1,42 @@
+# Copy to config.toml and fill in. config.toml stays on the VPS, never in GitHub.
+# Secrets go in .env, not here.
+
+[office]
+timezone = "Asia/Manila"
+days = ["mon", "tue", "wed", "thu", "fri"]
+start = "08:00"
+end = "18:00"
+limit_hours = 24          # office hours before an email counts as missed
+# No hours count on these days, and no report is sent.
+# 2027: Proclamation No. 1427. Add Eid'l Fitr and Eid'l Adha once declared.
+holidays = [
+  2026-12-31, 2027-01-01, 2027-02-06, 2027-03-25, 2027-03-26, 2027-03-27,
+  2027-04-09, 2027-05-01, 2027-06-12, 2027-08-21, 2027-08-30, 2027-11-01,
+  2027-11-02, 2027-11-30, 2027-12-08, 2027-12-24, 2027-12-25, 2027-12-30,
+  2027-12-31,
+]
+
+[email]
+scan_minutes = 15
+lookback_days = 7         # how far back the first scan reads
+ignore_senders = []       # addresses or domains that are not clients, e.g. suppliers
+client_domains = []       # leave empty to count every external person
+
+[report]
+time = "18:00"
+from = "reports@example.com"
+to = ["owner@example.com"]
+
+[[company]]
+name = "Company A"
+admin = "admin@example.com"     # a Google admin of this company
+domains = ["example.com"]
+exclude = []                    # staff mailboxes not to check
+chat_webhook_env = "CHAT_WEBHOOK_A"
+
+[[company]]
+name = "Company B"
+admin = "admin@example.org"
+domains = ["example.org"]
+exclude = []
+chat_webhook_env = "CHAT_WEBHOOK_B"

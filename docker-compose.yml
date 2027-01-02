@@ -1,0 +1,23 @@
+name: opshub
+services:
+  worker:
+    build: .
+    image: opshub:latest
+    restart: unless-stopped
+    # Hard limits, so Ops Hub can never slow down the other apps on the VPS.
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    env_file: .env
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ./config.toml:/config/config.toml:ro
+      - ./secrets/google-key.json:/config/google-key.json:ro
+      - data:/data
+    logging:
+      options: { max-size: "10m", max-file: "3" }
+volumes:
+  data:
