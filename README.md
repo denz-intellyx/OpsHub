@@ -40,19 +40,17 @@ Remove it with `dismiss` and its ID from the report.
 5. On the VPS:
 
    ```sh
-   git clone <this repository> /opt/opshub && cd /opt/opshub
-   cp config.example.toml config.toml   # companies, admins, report addresses
-   cp .env.example .env                 # App Password and webhook links
-   mkdir secrets                        # put the key here as google-key.json
-   chown 10001 config.toml secrets/google-key.json
-   chmod 600 .env secrets/google-key.json
+   git clone -b main <this repository> /opt/opshub && cd /opt/opshub
+   cp config.example.toml config.toml   # fill in companies, admins, report addresses
+   mkdir secrets brand                  # put the key in secrets/google-key.json, logos in brand/
+   ./setup.sh                           # asks for the rest, tests every connection, then asks before it starts
+   ```
 
-   mkdir brand                          # logos, see "Web app"
-   docker compose build
-   docker compose run --rm worker check     # tests every connection, sends nothing
+   To look before you start it, answer "no" at the end, then:
+
+   ```sh
    docker compose run --rm worker scan      # reads the mailboxes, sends nothing
    docker compose run --rm worker preview   # shows the report, sends nothing
-   docker compose up -d                     # starts the schedule, warnings and report
    ```
 
 The key can read headers in every mailbox. Keep it on the VPS only.
@@ -95,7 +93,7 @@ A late email stays late.
 
 ### Setup
 
-1. Fill in the web part of `.env`. `OPSHUB_URL` must be the real https address.
+1. `setup.sh` fills in `.env`. `OPSHUB_URL` must be the real https address.
 2. Put logos made for a dark background in `brand/`: `logo-1.png` (shown everywhere), more `logo-*.png` (sign-in page),
    and `icon.png` (square, 512 px). Logos stay out of GitHub. Without them the app shows its name.
 3. Point the front web server at the web app, on its own address. For Caddy:
@@ -107,7 +105,7 @@ A late email stays late.
    ```
 
    If Caddy runs in Docker, set `WEB_BIND` to a Docker bridge address that only containers can reach, and use that address here.
-4. `docker compose up -d`. The address in `ADMIN_EMAIL` gets an email with a setup link that works for 1 hour.
+4. Once Ops Hub runs, the address in `ADMIN_EMAIL` gets an email with a setup link that works for 1 hour.
    For a new link: `docker compose exec web python -m opshub admin-link`
 
 ### Sign-in and security
